@@ -76,6 +76,42 @@ async function insertRecipeItems(table, recipeId, items) {
   }
 }
 
+// Accepts a comma-delimited string (or an array) and returns de-duplicated,
+// trimmed, non-empty tag names (case-insensitive dedupe, first spelling wins).
+function parseTags(input) {
+  const raw = Array.isArray(input) ? input : String(input || '').split(',');
+  const seen = new Set();
+  const tags = [];
+  for (const t of raw) {
+    const name = String(t).trim().replace(/\s+/g, ' ');
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      tags.push(name);
+    }
+  }
+  return tags;
+}
+
+// Replaces a recipe's tag set with `input`.
+async function setRecipeTags(recipeId, input) {
+  await db.run('DELETE FROM recipe_tags WHERE recipe_id = ?', [recipeId]);
+  for (const name of parseTags(input)) {
+    await db.run('INSERT OR IGNORE INTO tags (name) VALUES (?)', [name]);
+    const tag = await db.get('SELECT id FROM tags WHERE name = ?', [name]);
+    await db.run('INSERT OR IGNORE INTO recipe_tags (recipe_id, tag_id) VALUES (?, ?)', [recipeId, tag.id]);
+  }
+  // Drop tags no recipe uses any more so the tag index stays clean
+  await db.run('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM recipe_tags)');
+}
+
+async function getRecipeTags(recipeId) {
+  const rows = await db.all(
+    'SELECT t.name FROM tags t JOIN recipe_tags rt ON rt.tag_id = t.id WHERE rt.recipe_id = ? ORDER BY t.name',
+    [recipeId]
+  );
+  return rows.map((r) => r.name);
+}
+
 // Middleware
 app.use(cors());
 app.use(bodyParser.json());
@@ -93,7 +129,8 @@ app.use(express.static(path.join(__dirname, '../frontend/build')));
 app.get('/api/recipes', async (req, res) => {
   try {
     const recipes = await db.all(`
-      SELECT r.*, c.name as category_name
+      SELECT r.*, c.name as category_name,
+        (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
       ORDER BY r.title
@@ -109,6 +146,7 @@ app.get('/api/recipes', async (req, res) => {
         'SELECT id, text, section FROM instructions WHERE recipe_id = ? ORDER BY order_num',
         [recipe.id]
       );
+      recipe.tags = await getRecipeTags(recipe.id);
     }
 
     res.json(recipes);
@@ -137,6 +175,7 @@ app.get('/api/recipes/:id', async (req, res) => {
       'SELECT id, text, section FROM instructions WHERE recipe_id = ? ORDER BY order_num',
       [recipe.id]
     );
+    recipe.tags = await getRecipeTags(recipe.id);
 
     res.json(recipe);
   } catch (error) {
@@ -149,7 +188,7 @@ app.post('/api/recipes', async (req, res) => {
   try {
     const {
       title, category_id, servings, prep_time, cook_time, total_time, notes, url, source_file, ingredients, instructions,
-      subtitle, author, description, rating,
+      subtitle, author, description, rating, tags,
       nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
       nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol
     } = req.body;
@@ -185,6 +224,8 @@ app.post('/api/recipes', async (req, res) => {
       await insertRecipeItems('instructions', recipeId, instructions);
     }
 
+    await setRecipeTags(recipeId, tags);
+
     res.status(201).json({ id: recipeId, message: 'Recipe created' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -196,7 +237,7 @@ app.put('/api/recipes/:id', async (req, res) => {
   try {
     const {
       title, category_id, servings, prep_time, cook_time, total_time, notes, url, ingredients, instructions,
-      subtitle, author, description, rating, remove_photo,
+      subtitle, author, description, rating, tags, remove_photo,
       nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
       nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol
     } = req.body;
@@ -241,7 +282,70 @@ app.put('/api/recipes/:id', async (req, res) => {
       await insertRecipeItems('instructions', req.params.id, instructions);
     }
 
+    // Only touch tags when the client sent them
+    if (tags !== undefined) await setRecipeTags(req.params.id, tags);
+
     res.json({ message: 'Recipe updated' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Set just the rating (usable outside edit mode)
+app.put('/api/recipes/:id/rating', async (req, res) => {
+  try {
+    const { value, error } = validateRating(req.body.rating);
+    if (error) return res.status(400).json({ error });
+    const result = await db.run('UPDATE recipes SET rating = ? WHERE id = ?', [value, req.params.id]);
+    if (!result.changes) return res.status(404).json({ error: 'Recipe not found' });
+    res.json({ rating: value });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ==================== COOK LOG ====================
+
+// Paginated cook history for a recipe, newest first
+app.get('/api/recipes/:id/cooks', async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 50);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const { total } = await db.get('SELECT COUNT(*) AS total FROM cook_log WHERE recipe_id = ?', [req.params.id]);
+    const entries = await db.all(
+      `SELECT id, recipe_id, cooked_on, review, cooked_by, created_at FROM cook_log
+       WHERE recipe_id = ? ORDER BY cooked_on DESC, id DESC LIMIT ? OFFSET ?`,
+      [req.params.id, limit, (page - 1) * limit]
+    );
+    res.json({ entries, total, page, limit, pages: Math.max(Math.ceil(total / limit), 1) });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Record that a recipe was cooked, with an optional review
+app.post('/api/recipes/:id/cooks', async (req, res) => {
+  try {
+    const { cooked_on, review, cooked_by } = req.body;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cooked_on || '') || Number.isNaN(Date.parse(cooked_on))) {
+      return res.status(400).json({ error: 'cooked_on must be a date in YYYY-MM-DD format' });
+    }
+    const existing = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Recipe not found' });
+    const result = await db.run(
+      'INSERT INTO cook_log (recipe_id, cooked_on, review, cooked_by) VALUES (?, ?, ?, ?)',
+      [req.params.id, cooked_on, (review || '').trim() || null, (cooked_by || '').trim() || null]
+    );
+    res.status(201).json({ id: result.lastID });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/cooks/:id', async (req, res) => {
+  try {
+    await db.run('DELETE FROM cook_log WHERE id = ?', [req.params.id]);
+    res.json({ message: 'Entry deleted' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -397,9 +501,10 @@ app.get('/api/search', async (req, res) => {
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
       LEFT JOIN ingredients i ON r.id = i.recipe_id
-      WHERE (r.title LIKE ? OR r.notes LIKE ? OR i.text LIKE ? OR r.author LIKE ? OR r.description LIKE ?)
+      WHERE (r.title LIKE ? OR r.notes LIKE ? OR i.text LIKE ? OR r.author LIKE ? OR r.description LIKE ?
+        OR r.id IN (SELECT rt.recipe_id FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE t.name LIKE ?))
     `;
-    let params = [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`];
+    let params = [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`];
 
     if (categoryId) {
       sql += ` AND r.category_id = ?`;
@@ -420,6 +525,7 @@ app.get('/api/search', async (req, res) => {
         'SELECT id, text, section FROM instructions WHERE recipe_id = ? ORDER BY order_num',
         [recipe.id]
       );
+      recipe.tags = await getRecipeTags(recipe.id);
     }
 
     res.json(results);
@@ -443,6 +549,9 @@ app.listen(PORT, () => {
   console.log(`  POST   /api/recipes          - Create recipe`);
   console.log(`  PUT    /api/recipes/:id      - Update recipe`);
   console.log(`  DELETE /api/recipes/:id      - Delete recipe`);
+  console.log(`  PUT    /api/recipes/:id/rating - Set rating`);
+  console.log(`  GET    /api/recipes/:id/cooks  - Cook history (paged)`);
+  console.log(`  POST   /api/recipes/:id/cooks  - Log a cook`);
   console.log(`  GET    /api/categories       - Get all categories`);
   console.log(`  POST   /api/categories       - Create category`);
   console.log(`  GET    /api/search?q=term    - Search recipes`);

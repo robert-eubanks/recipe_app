@@ -1,11 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import './App.css';
-import RecipeList from './components/RecipeList';
+import RecipeGrid from './components/RecipeGrid';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
+
+const RECENT_COUNT = 10;
+const NEW_WINDOW_MONTHS = 2;
+
+// created_at is a UTC "YYYY-MM-DD HH:MM:SS" string from SQLite
+const addedAt = (recipe) => new Date(`${recipe.created_at.replace(' ', 'T')}Z`);
+const byNewest = (a, b) => addedAt(b) - addedAt(a) || b.id - a.id;
+
+function isRecentlyAdded(recipe) {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - NEW_WINDOW_MONTHS);
+  return addedAt(recipe) >= cutoff;
+}
 
 function App() {
   const [recipes, setRecipes] = useState([]);
@@ -16,25 +29,32 @@ function App() {
   const [searchResults, setSearchResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [featuredRecipe, setFeaturedRecipe] = useState(null);
+  const [view, setView] = useState({ type: 'recent' });
+  const [searchKey, setSearchKey] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
 
   // Fetch all recipes on mount
   useEffect(() => {
-    loadRecipes({ pickFeatured: true });
+    loadRecipes();
     loadCategories();
   }, []);
 
-  // The welcome-pane "featured" recipe is only (re-)randomized on first load
-  // — every other call just refreshes the list, so it doesn't jump around
-  // (e.g. right after saving an edit, while the welcome pane isn't even showing).
-  const loadRecipes = async ({ pickFeatured = false } = {}) => {
+  // Close the gear menu on any click outside it
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const close = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuOpen]);
+
+  const loadRecipes = async () => {
     try {
       setLoading(true);
       const response = await axios.get('/api/recipes');
       setRecipes(response.data);
-      if (pickFeatured && response.data.length) {
-        setFeaturedRecipe(response.data[Math.floor(Math.random() * response.data.length)]);
-      }
       setError(null);
     } catch (err) {
       setError('Failed to load recipes');
@@ -53,7 +73,7 @@ function App() {
     }
   };
 
-  const handleSearch = async (query, categoryId) => {
+  const handleSearch = async (query) => {
     if (!query.trim()) {
       setSearchResults(null);
       return;
@@ -62,13 +82,12 @@ function App() {
     try {
       setLoading(true);
       const response = await axios.get('/api/search', {
-        params: {
-          q: query,
-          category: categoryId || undefined
-        }
+        params: { q: query }
       });
       setSearchResults(response.data);
       setSelectedRecipe(null);
+      setShowForm(false);
+      setShowImport(false);
       setError(null);
     } catch (err) {
       setError('Search failed');
@@ -148,6 +167,18 @@ function App() {
     }
   };
 
+  const handleRateRecipe = async (recipeId, rating) => {
+    try {
+      await axios.put(`/api/recipes/${recipeId}/rating`, { rating });
+      setSelectedRecipe((prev) => (prev && prev.id === recipeId ? { ...prev, rating: rating || null } : prev));
+      setRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, rating: rating || null } : r)));
+      setError(null);
+    } catch (err) {
+      setError('Failed to save rating');
+      console.error(err);
+    }
+  };
+
   const handleDeleteRecipe = async (recipeId) => {
     if (window.confirm('Are you sure you want to delete this recipe?')) {
       try {
@@ -162,53 +193,124 @@ function App() {
     }
   };
 
-  const displayRecipes = searchResults !== null ? searchResults : recipes;
+  // Switch the main pane to a browse view (recent / category / new & uncooked)
+  // and drop anything else that was covering it.
+  const goToView = (nextView) => {
+    setView(nextView);
+    setSelectedRecipe(null);
+    setShowForm(false);
+    setShowImport(false);
+    setSearchResults(null);
+    setSearchKey((k) => k + 1); // remounts SearchBar to reset its text
+  };
+
+  const openForm = (which) => {
+    setMenuOpen(false);
+    setSelectedRecipe(null);
+    setShowForm(which === 'add');
+    setShowImport(which === 'import');
+  };
+
+  const { heading, gridRecipes, emptyMessage } = browseContent();
+
+  function browseContent() {
+    if (searchResults !== null) {
+      return {
+        heading: `Search results (${searchResults.length})`,
+        gridRecipes: searchResults,
+        emptyMessage: 'No recipes match your search',
+      };
+    }
+    if (view.type === 'category') {
+      const name = categories.find((c) => c.id === view.categoryId)?.name || 'Category';
+      return {
+        heading: name,
+        gridRecipes: recipes.filter((r) => r.category_id === view.categoryId),
+        emptyMessage: 'No recipes in this category yet',
+      };
+    }
+    if (view.type === 'new-uncooked') {
+      return {
+        heading: `Added in the last ${NEW_WINDOW_MONTHS} months, not yet cooked`,
+        gridRecipes: recipes.filter((r) => isRecentlyAdded(r) && !r.cook_count),
+        emptyMessage: 'Nothing new waiting to be cooked',
+      };
+    }
+    return {
+      heading: 'Recently added',
+      gridRecipes: [...recipes].sort(byNewest).slice(0, RECENT_COUNT),
+      emptyMessage: 'No recipes yet. Use the gear icon to add one.',
+    };
+  }
+
+  const browsing = !showForm && !showImport && !selectedRecipe;
+  const activeView = searchResults === null && browsing ? view : null;
 
   return (
     <div className="app">
       <header className="app-header">
-        <h1>🍳 Recipe Database</h1>
-        <p>Manage your recipe collection</p>
+        <h1>
+          <button type="button" className="app-title" onClick={() => goToView({ type: 'recent' })}>
+            🍳 Eat Me
+          </button>
+        </h1>
+
+        <SearchBar
+          key={searchKey}
+          onSearch={handleSearch}
+          onClear={handleClearSearch}
+          hasActiveSearch={searchResults !== null}
+        />
+
+        <div className="header-menu" ref={menuRef}>
+          <button
+            type="button"
+            className="gear-button"
+            aria-label="Add or import recipes"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            ⚙
+          </button>
+          {menuOpen && (
+            <div className="header-menu-popup" role="menu">
+              <button type="button" role="menuitem" onClick={() => openForm('add')}>+ Add Recipe</button>
+              <button type="button" role="menuitem" onClick={() => openForm('import')}>⬇ Import Recipe</button>
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="app-container">
         <aside className="sidebar">
-          <SearchBar
-            categories={categories}
-            onSearch={handleSearch}
-            onClear={handleClearSearch}
-            hasActiveSearch={searchResults !== null}
-          />
-
-          <div className="sidebar-actions">
+          <nav aria-label="Browse recipes">
             <button
-              className="btn btn-primary"
-              onClick={() => { setShowForm(!showForm); setShowImport(false); }}
+              type="button"
+              className={`sidebar-link ${activeView?.type === 'new-uncooked' ? 'active' : ''}`}
+              onClick={() => goToView({ type: 'new-uncooked' })}
             >
-              {showForm ? '✕ Close' : '+ Add Recipe'}
+              New &amp; not cooked
             </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => { setShowImport(!showImport); setShowForm(false); }}
-            >
-              {showImport ? '✕ Close' : '⬇ Import Recipe'}
-            </button>
-          </div>
 
-          {error && <div className="error-message">{error}</div>}
-
-          {loading && <div className="loading">Loading...</div>}
-
-          {!showForm && !showImport && (
-            <RecipeList
-              recipes={displayRecipes}
-              selectedRecipeId={selectedRecipe?.id}
-              onSelectRecipe={handleSelectRecipe}
-            />
-          )}
+            <h2 className="sidebar-heading">Categories</h2>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`sidebar-link ${activeView?.type === 'category' && activeView.categoryId === cat.id ? 'active' : ''}`}
+                onClick={() => goToView({ type: 'category', categoryId: cat.id })}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </nav>
         </aside>
 
         <main className="main-content">
+          {error && <div className="error-message">{error}</div>}
+          {loading && <div className="loading">Loading...</div>}
+
           {showImport ? (
             <ImportRecipe
               categories={categories}
@@ -223,35 +325,29 @@ function App() {
               onCancel={() => setShowForm(false)}
             />
           ) : selectedRecipe ? (
-            <RecipeDetail
-              key={selectedRecipe.id}
-              recipe={selectedRecipe}
-              categories={categories}
-              onUpdate={handleUpdateRecipe}
-              onDelete={handleDeleteRecipe}
-            />
+            <>
+              <button type="button" className="back-link" onClick={() => setSelectedRecipe(null)}>
+                ← Back to list
+              </button>
+              <RecipeDetail
+                key={selectedRecipe.id}
+                recipe={selectedRecipe}
+                categories={categories}
+                onUpdate={handleUpdateRecipe}
+                onRate={handleRateRecipe}
+                onDelete={handleDeleteRecipe}
+                onCooksChanged={loadRecipes}
+              />
+            </>
           ) : (
-            <div className="welcome">
-              <h2>Welcome to your Recipe Database</h2>
-              <p>Select a recipe from the list or add a new one to get started.</p>
-
-              {featuredRecipe && (
-                <div className="featured-recipe">
-                  <div className="featured-recipe-label">Feeling undecided? Try this</div>
-                  <div className="featured-recipe-title">{featuredRecipe.title}</div>
-                  {featuredRecipe.category_name && (
-                    <div className="featured-recipe-category">{featuredRecipe.category_name}</div>
-                  )}
-                  <button
-                    className="btn btn-primary"
-                    style={{ width: 'auto' }}
-                    onClick={() => handleSelectRecipe(featuredRecipe)}
-                  >
-                    View Recipe
-                  </button>
-                </div>
-              )}
-            </div>
+            <section>
+              <h2 className="browse-heading">{heading}</h2>
+              <RecipeGrid
+                recipes={gridRecipes}
+                onSelectRecipe={handleSelectRecipe}
+                emptyMessage={emptyMessage}
+              />
+            </section>
           )}
         </main>
       </div>

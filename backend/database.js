@@ -19,6 +19,7 @@ class Database {
   init() {
     // Create tables if they don't exist
     this.db.serialize(() => {
+      this.db.run('PRAGMA foreign_keys = ON');
       // Categories table
       this.db.run(`
         CREATE TABLE IF NOT EXISTS categories (
@@ -96,6 +97,39 @@ class Database {
           FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
         )
       `);
+
+      // Free-text metadata tags (cuisine, meal type, etc.) for search/indexing.
+      // Normalized so a tag index / table of contents can be built from `tags`.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS tags (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE
+        )
+      `);
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS recipe_tags (
+          recipe_id INTEGER NOT NULL,
+          tag_id INTEGER NOT NULL,
+          PRIMARY KEY (recipe_id, tag_id),
+          FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE,
+          FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+        )
+      `);
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_recipe_tags_tag ON recipe_tags(tag_id)');
+
+      // Log of each time a recipe was cooked, with an optional review
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS cook_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          recipe_id INTEGER NOT NULL,
+          cooked_on DATE NOT NULL,
+          review TEXT,
+          cooked_by TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
+        )
+      `);
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_cook_log_recipe ON cook_log(recipe_id, cooked_on DESC)');
 
       // Optional sub-recipe grouping (e.g. "Cake" vs "Icing"), null = ungrouped
       for (const table of ['ingredients', 'instructions']) {

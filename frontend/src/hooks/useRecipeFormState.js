@@ -15,6 +15,7 @@ export const EMPTY_RECIPE_FORM_DATA = {
   description: '',
   image_credit: '',
   rating: 0,
+  tags: '',
   nutrition_calories: '',
   nutrition_protein: '',
   nutrition_fat: '',
@@ -41,7 +42,8 @@ export function buildRecipeFormData(recipe = {}) {
   const merged = {};
   for (const key of Object.keys(EMPTY_RECIPE_FORM_DATA)) {
     if (key === 'ingredients' || key === 'instructions') continue;
-    const value = recipe[key];
+    // The API returns tags as an array; the form edits them as one comma-delimited string
+    const value = key === 'tags' && Array.isArray(recipe.tags) ? recipe.tags.join(', ') : recipe[key];
     merged[key] = value === undefined || value === null ? EMPTY_RECIPE_FORM_DATA[key] : value;
   }
   merged.ingredients = recipe.ingredients && recipe.ingredients.length

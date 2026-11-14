@@ -114,6 +114,17 @@ function RecipeFormFields({
         />
       </div>
 
+      <div className="form-group">
+        <label>Tags</label>
+        <input
+          type="text"
+          name="tags"
+          value={formData.tags}
+          onChange={onFieldChange}
+          placeholder="Comma-separated, e.g. Italian, dinner, pasta, weeknight"
+        />
+      </div>
+
       <div className="form-row">
         <div className="form-group">
           <label>Category</label>

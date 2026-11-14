@@ -28,7 +28,7 @@ const NUTRITION_FIELDS = [
   { key: 'nutrition_cholesterol', label: 'Cholesterol' },
 ];
 
-function DefaultRecipeLayout({ recipe }) {
+function DefaultRecipeLayout({ recipe, onRatingChange }) {
   const hasNutrition = NUTRITION_FIELDS.some(({ key }) => recipe[key]);
 
   return (
@@ -73,13 +73,17 @@ function DefaultRecipeLayout({ recipe }) {
             <span className="recipe-display-meta-value">{recipe.cook_time}</span>
           </div>
         )}
-        {recipe.rating && (
-          <div className="recipe-display-meta-row">
-            <span className="recipe-display-meta-label">Rating</span>
-            <StarRating rating={recipe.rating} readOnly />
-          </div>
-        )}
+        <div className="recipe-display-meta-row">
+          <span className="recipe-display-meta-label">Rating</span>
+          <StarRating rating={recipe.rating || 0} onChange={onRatingChange} readOnly={!onRatingChange} />
+        </div>
       </div>
+
+      {recipe.tags && recipe.tags.length > 0 && (
+        <div className="recipe-tags">
+          {recipe.tags.map((tag) => <span key={tag} className="recipe-tag">{tag}</span>)}
+        </div>
+      )}
 
       {recipe.description && <p className="recipe-display-description">{recipe.description}</p>}
 

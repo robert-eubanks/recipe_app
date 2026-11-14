@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import RecipeFormFields from './RecipeFormFields';
 import { getLayoutComponent } from '../layouts';
+import CookLogForm from './CookLogForm';
+import CookHistory from './CookHistory';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
+  const [isLogging, setIsLogging] = useState(false);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [photoFile, setPhotoFile] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const {
@@ -31,6 +35,24 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete }) {
     await onUpdate(submitData, photoFile);
     setIsEditing(false);
   };
+
+  // Saved immediately (no edit mode needed). Clicking the current rating clears it.
+  // The edit form's copy is kept in sync so a later Save doesn't revert it.
+  const handleRate = (n) => {
+    const next = n === recipe.rating ? 0 : n;
+    handleRatingChange(next);
+    onRate(recipe.id, next);
+  };
+
+  if (isLogging) {
+    return (
+      <CookLogForm
+        recipe={recipe}
+        onSaved={() => { setIsLogging(false); setHistoryRefresh((k) => k + 1); if (onCooksChanged) onCooksChanged(); }}
+        onCancel={() => setIsLogging(false)}
+      />
+    );
+  }
 
   if (isEditing) {
     return (
@@ -81,8 +103,10 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete }) {
 
   return (
     <div className="recipe-detail-wrapper">
-      <Layout recipe={recipe} />
+      <Layout recipe={recipe} onRatingChange={handleRate} />
+      <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
       <div className="recipe-actions">
+        <button className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
         <button className="btn btn-primary" onClick={() => setIsEditing(true)}>Edit</button>
         <button className="btn btn-danger" onClick={() => onDelete(recipe.id)}>Delete</button>
       </div>
