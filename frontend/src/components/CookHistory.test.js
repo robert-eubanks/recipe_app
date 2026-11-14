@@ -1,0 +1,81 @@
+import React from 'react';
+import axios from 'axios';
+import CookHistory from './CookHistory';
+import { mount, click, flush, byText } from '../testUtils';
+
+jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
+
+let view;
+afterEach(() => {
+  if (view) view.unmount();
+  jest.resetAllMocks();
+});
+
+const entry = (id, over = {}) => ({ id, cooked_on: '2026-10-0' + id, review: `review ${id}`, cooked_by: null, ...over });
+
+test('renders nothing when the recipe has never been cooked', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  expect(view.container.innerHTML).toBe('');
+});
+
+test('lists entries with reviews and who cooked, no pager for one page', async () => {
+  axios.get.mockResolvedValue({
+    data: { entries: [entry(1, { cooked_by: 'Gunny' }), entry(2)], total: 2, page: 1, limit: 5, pages: 1 },
+  });
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  expect(axios.get).toHaveBeenCalledWith('/api/recipes/3/cooks', { params: { page: 1, limit: 5 } });
+  expect(view.container.querySelectorAll('.cook-history-item')).toHaveLength(2);
+  expect(view.container.textContent).toContain('review 1');
+  expect(view.container.textContent).toContain('Gunny');
+  expect(view.container.querySelector('.cook-history-pager')).toBeNull();
+});
+
+test('pages through history 5 at a time', async () => {
+  axios.get.mockImplementation((url, { params }) =>
+    Promise.resolve({
+      data: params.page === 1
+        ? { entries: [1, 2, 3, 4, 5].map((n) => entry(n)), total: 7, page: 1, limit: 5, pages: 2 }
+        : { entries: [6, 7].map((n) => entry(n)), total: 7, page: 2, limit: 5, pages: 2 },
+    })
+  );
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  expect(view.container.querySelectorAll('.cook-history-item')).toHaveLength(5);
+  expect(view.container.textContent).toContain('Page 1 of 2');
+  expect(byText(view.container, 'button', '‹ Newer').disabled).toBe(true);
+
+  click(byText(view.container, 'button', 'Older ›'));
+  await flush();
+  expect(axios.get).toHaveBeenLastCalledWith('/api/recipes/3/cooks', { params: { page: 2, limit: 5 } });
+  expect(view.container.querySelectorAll('.cook-history-item')).toHaveLength(2);
+  expect(view.container.textContent).toContain('Page 2 of 2');
+  expect(byText(view.container, 'button', 'Older ›').disabled).toBe(true);
+});
+
+test('deleting an entry (after confirm) calls the API and notifies the parent', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1), entry(2)], total: 2, page: 1, limit: 5, pages: 1 } });
+  axios.delete.mockResolvedValue({});
+  const onChange = jest.fn();
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  view = mount(<CookHistory recipeId={3} refreshKey={0} onChange={onChange} />);
+  await flush();
+  click(view.container.querySelector('.cook-history-delete'));
+  await flush();
+  expect(axios.delete).toHaveBeenCalledWith('/api/cooks/1');
+  expect(onChange).toHaveBeenCalled();
+  window.confirm.mockRestore();
+});
+
+test('declining the confirm deletes nothing', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1)], total: 1, page: 1, limit: 5, pages: 1 } });
+  jest.spyOn(window, 'confirm').mockReturnValue(false);
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  click(view.container.querySelector('.cook-history-delete'));
+  await flush();
+  expect(axios.delete).not.toHaveBeenCalled();
+  window.confirm.mockRestore();
+});
