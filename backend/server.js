@@ -4,6 +4,7 @@ const bodyParser = require('body-parser');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
+const { saveResizedPhoto } = require('./image-helpers');
 const db = require('./database');
 const {
   fetchAndParseRecipeUrl,
@@ -18,11 +19,9 @@ const PORT = process.env.PORT || 5001;
 const UPLOADS_DIR = path.join(process.env.DATA_DIR || __dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
+// Photos are held in memory, then resized and written by saveResizedPhoto.
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => cb(null, UPLOADS_DIR),
-    filename: (req, file, cb) => cb(null, `${req.params.id}-${Date.now()}${path.extname(file.originalname)}`)
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 },
   fileFilter: (req, file, cb) => cb(null, file.mimetype.startsWith('image/'))
 });
@@ -36,7 +35,7 @@ const importUpload = multer({
 
 function deleteUploadedFile(imagePath) {
   if (!imagePath) return;
-  fs.unlink(path.join(__dirname, imagePath.replace(/^\//, '')), (err) => {
+  fs.unlink(path.join(UPLOADS_DIR, path.basename(imagePath)), (err) => {
     if (err && err.code !== 'ENOENT') console.error('Error deleting file', imagePath, err);
   });
 }
@@ -355,7 +354,13 @@ app.delete('/api/cooks/:id', async (req, res) => {
 app.post('/api/recipes/:id/photo', upload.single('photo'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No photo file provided' });
-    const result = await applyRecipePhoto(req.params.id, `/uploads/${req.file.filename}`, req.body.image_credit);
+    let filename;
+    try {
+      filename = await saveResizedPhoto(req.file.buffer, UPLOADS_DIR, req.params.id);
+    } catch (e) {
+      return res.status(400).json({ error: "Couldn't read that file as an image" });
+    }
+    const result = await applyRecipePhoto(req.params.id, `/uploads/${filename}`, req.body.image_credit);
     if (!result) return res.status(404).json({ error: 'Recipe not found' });
     res.json(result);
   } catch (error) {
@@ -378,10 +383,13 @@ app.post('/api/recipes/:id/photo-from-url', async (req, res) => {
     const contentType = (imgRes.headers.get('content-type') || '').split(';')[0];
     if (!contentType.startsWith('image/')) return res.status(400).json({ error: 'URL did not return an image' });
 
-    const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[contentType] || '.jpg';
     const buffer = Buffer.from(await imgRes.arrayBuffer());
-    const filename = `${req.params.id}-${Date.now()}${ext}`;
-    fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+    let filename;
+    try {
+      filename = await saveResizedPhoto(buffer, UPLOADS_DIR, req.params.id);
+    } catch (e) {
+      return res.status(400).json({ error: "Couldn't read that URL as an image" });
+    }
 
     const result = await applyRecipePhoto(req.params.id, `/uploads/${filename}`, credit);
     res.json(result);
