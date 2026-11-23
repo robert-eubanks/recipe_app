@@ -1,0 +1,9 @@
+**/node_modules
+frontend/build
+backend/recipes.db*
+backend/uploads
+.git
+.gitignore
+*.jpg
+*.md
+start.sh

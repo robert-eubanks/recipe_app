@@ -15,7 +15,7 @@ const {
 const app = express();
 const PORT = process.env.PORT || 5001;
 
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const UPLOADS_DIR = path.join(process.env.DATA_DIR || __dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const upload = multer({
