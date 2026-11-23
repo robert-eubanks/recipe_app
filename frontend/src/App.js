@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useContext } from 'react';
 import axios from 'axios';
 import './App.css';
 import RecipeGrid from './components/RecipeGrid';
@@ -6,6 +6,7 @@ import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
+import { AuthContext } from './components/AuthGate';
 
 const RECENT_COUNT = 10;
 const NEW_WINDOW_MONTHS = 2;
@@ -21,6 +22,7 @@ function isRecentlyAdded(recipe) {
 }
 
 function App() {
+  const { logout } = useContext(AuthContext);
   const [recipes, setRecipes] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedRecipe, setSelectedRecipe] = useState(null);
@@ -277,6 +279,7 @@ function App() {
             <div className="header-menu-popup" role="menu">
               <button type="button" role="menuitem" onClick={() => openForm('add')}>+ Add Recipe</button>
               <button type="button" role="menuitem" onClick={() => openForm('import')}>⬇ Import Recipe</button>
+              {logout && <button type="button" role="menuitem" onClick={logout}>Log out</button>}
             </div>
           )}
         </div>

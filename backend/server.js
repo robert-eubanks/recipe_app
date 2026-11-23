@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const { saveResizedPhoto } = require('./image-helpers');
+const { createAuth } = require('./auth');
 const db = require('./database');
 const {
   fetchAndParseRecipeUrl,
@@ -15,6 +16,10 @@ const {
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const auth = createAuth(process.env.APP_PASSWORD);
+// Behind Fly's proxy: trust it so req.ip is the real client and req.secure reflects HTTPS.
+if (IS_PRODUCTION) app.set('trust proxy', 1);
 
 const UPLOADS_DIR = path.join(process.env.DATA_DIR || __dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -112,9 +117,17 @@ async function getRecipeTags(recipeId) {
 }
 
 // Middleware
-app.use(cors());
+// In production the frontend is served from this same server, so CORS is only needed in dev.
+if (!IS_PRODUCTION) app.use(cors());
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
+
+// Shared-password login (inactive unless APP_PASSWORD is set). These three
+// routes stay open; everything under /api and /uploads after them requires a session.
+app.post('/api/login', auth.login);
+app.post('/api/logout', auth.logout);
+app.get('/api/session', auth.session);
+app.use(['/api', '/uploads'], auth.requireAuth);
 
 // Serve uploaded recipe photos
 app.use('/uploads', express.static(UPLOADS_DIR));
@@ -551,6 +564,7 @@ app.get('/api/health', (req, res) => {
 app.listen(PORT, () => {
   console.log(`\n🍳 Recipe API server running on http://localhost:${PORT}`);
   console.log(`📁 Database: recipes.db`);
+  console.log(auth.enabled ? '🔒 Password login enabled' : '🔓 No APP_PASSWORD set — login disabled');
   console.log(`\nAPI Routes:`);
   console.log(`  GET    /api/recipes          - Get all recipes`);
   console.log(`  GET    /api/recipes/:id      - Get single recipe`);

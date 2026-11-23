@@ -267,3 +267,25 @@ MIT
 ---
 
 Built with ❤️ for recipe management
+
+## Password protection (optional)
+
+Set the `APP_PASSWORD` environment variable on the server to require a shared
+password before anyone can see recipes or photos. Leave it unset (the default
+for local development) and the app is open. Sessions last 30 days; changing the
+password signs everyone out.
+
+```sh
+APP_PASSWORD=your-password npm run backend
+```
+
+## Docker
+
+The `Dockerfile` builds the frontend and serves everything from one container
+on port 8080. The SQLite database and uploaded photos live in `/data`, so mount
+a persistent volume there:
+
+```sh
+docker build -t recipe-app .
+docker run -p 8080:8080 -v recipe-data:/data -e APP_PASSWORD=your-password recipe-app
+```
