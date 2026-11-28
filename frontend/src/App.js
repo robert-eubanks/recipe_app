@@ -7,6 +7,8 @@ import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
 import { AuthContext } from './components/AuthGate';
+import AddCategory from './components/AddCategory';
+import { describeError } from './utils/errors';
 
 const RECENT_COUNT = 10;
 const NEW_WINDOW_MONTHS = 2;
@@ -59,7 +61,7 @@ function App() {
       setRecipes(response.data);
       setError(null);
     } catch (err) {
-      setError('Failed to load recipes');
+      setError(describeError(err, "Couldn't load recipes"));
       console.error(err);
     } finally {
       setLoading(false);
@@ -73,6 +75,12 @@ function App() {
     } catch (err) {
       console.error('Failed to load categories', err);
     }
+  };
+
+  // Throws on failure so AddCategory can show the reason next to its input.
+  const handleAddCategory = async (name) => {
+    await axios.post('/api/categories', { name });
+    await loadCategories();
   };
 
   const handleSearch = async (query) => {
@@ -92,7 +100,7 @@ function App() {
       setShowImport(false);
       setError(null);
     } catch (err) {
-      setError('Search failed');
+      setError(describeError(err, 'Search failed'));
       console.error(err);
     } finally {
       setLoading(false);
@@ -116,24 +124,44 @@ function App() {
     await axios.post(`/api/recipes/${recipeId}/photo`, fd);
   };
 
+  // The recipe and its photo are separate requests. If the recipe saved but the
+  // photo didn't, say exactly that so nobody retries and creates a duplicate.
+  const photoFailureMessage = (err) => describeError(err, 'Recipe saved, but its photo was not added');
+
   const handleAddRecipe = async (recipeData, photoFile) => {
+    let res;
     try {
-      const res = await axios.post('/api/recipes', recipeData);
-      if (photoFile) {
-        await uploadPhoto(res.data.id, photoFile, recipeData.image_credit);
-      }
-      setShowForm(false);
-      loadRecipes();
-      setError(null);
+      res = await axios.post('/api/recipes', recipeData);
     } catch (err) {
-      setError('Failed to add recipe');
+      setError(describeError(err, "Couldn't add recipe"));
       console.error(err);
+      return;
     }
+    let photoError = null;
+    if (photoFile) {
+      try {
+        await uploadPhoto(res.data.id, photoFile, recipeData.image_credit);
+      } catch (err) {
+        photoError = photoFailureMessage(err);
+        console.error(err);
+      }
+    }
+    setShowForm(false);
+    await loadRecipes();
+    setError(photoError);
   };
 
   const handleImportedRecipe = async (recipeData, photoFile, sourceImage) => {
+    let res;
     try {
-      const res = await axios.post('/api/recipes', recipeData);
+      res = await axios.post('/api/recipes', recipeData);
+    } catch (err) {
+      setError(describeError(err, "Couldn't save imported recipe"));
+      console.error(err);
+      return;
+    }
+    let photoError = null;
+    try {
       if (photoFile) {
         await uploadPhoto(res.data.id, photoFile, recipeData.image_credit);
       } else if (sourceImage?.url) {
@@ -142,29 +170,41 @@ function App() {
           credit: recipeData.image_credit || sourceImage.credit,
         });
       }
-      setShowImport(false);
-      loadRecipes();
-      setError(null);
     } catch (err) {
-      setError('Failed to save imported recipe');
+      photoError = photoFailureMessage(err);
       console.error(err);
     }
+    setShowImport(false);
+    await loadRecipes();
+    setError(photoError);
   };
 
   const handleUpdateRecipe = async (recipeData, photoFile) => {
     try {
       await axios.put(`/api/recipes/${selectedRecipe.id}`, recipeData);
-      if (photoFile) {
+    } catch (err) {
+      setError(describeError(err, "Couldn't update recipe"));
+      console.error(err);
+      return;
+    }
+    let photoError = null;
+    if (photoFile) {
+      try {
         await uploadPhoto(selectedRecipe.id, photoFile, recipeData.image_credit);
+      } catch (err) {
+        photoError = describeError(err, 'Recipe updated, but its photo was not changed');
+        console.error(err);
       }
+    }
+    try {
       // Stay on this recipe after saving, with its freshly-saved data — PUT
       // itself doesn't return the updated recipe, so re-fetch it.
       const refreshed = await axios.get(`/api/recipes/${selectedRecipe.id}`);
       setSelectedRecipe(refreshed.data);
-      loadRecipes();
-      setError(null);
+      await loadRecipes();
+      setError(photoError);
     } catch (err) {
-      setError('Failed to update recipe');
+      setError(describeError(err, 'Recipe updated, but it could not be reloaded'));
       console.error(err);
     }
   };
@@ -176,7 +216,7 @@ function App() {
       setRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, rating: rating || null } : r)));
       setError(null);
     } catch (err) {
-      setError('Failed to save rating');
+      setError(describeError(err, "Couldn't save rating"));
       console.error(err);
     }
   };
@@ -189,7 +229,7 @@ function App() {
         loadRecipes();
         setError(null);
       } catch (err) {
-        setError('Failed to delete recipe');
+        setError(describeError(err, "Couldn't delete recipe"));
         console.error(err);
       }
     }
@@ -307,6 +347,7 @@ function App() {
                 {cat.name}
               </button>
             ))}
+            <AddCategory onAdd={handleAddCategory} />
           </nav>
         </aside>
 

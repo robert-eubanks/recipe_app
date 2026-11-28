@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
+import { describeError } from '../utils/errors';
 
 const PAGE_SIZE = 5;
 
@@ -13,6 +14,7 @@ function formatCookedOn(value) {
 function CookHistory({ recipeId, refreshKey, onChange }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
 
   const load = useCallback(async (p) => {
     try {
@@ -20,6 +22,7 @@ function CookHistory({ recipeId, refreshKey, onChange }) {
       setData(res.data);
     } catch (err) {
       console.error('Failed to load cook history', err);
+      setError(describeError(err, "Couldn't load cooking history"));
     }
   }, [recipeId]);
 
@@ -28,18 +31,25 @@ function CookHistory({ recipeId, refreshKey, onChange }) {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this entry?')) return;
-    await axios.delete(`/api/cooks/${id}`);
+    try {
+      await axios.delete(`/api/cooks/${id}`);
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't delete entry"));
+      return;
+    }
     if (onChange) onChange();
     // Step back a page if that was the last entry on this one
     if (data.entries.length === 1 && page > 1) setPage(page - 1);
     else load(page);
   };
 
-  if (!data || data.total === 0) return null;
+  if (!data || data.total === 0) return error ? <div className="error-message">{error}</div> : null;
 
   return (
     <section className="cook-history">
       <h2 className="recipe-display-section-header">Cooking History</h2>
+      {error && <div className="error-message">{error}</div>}
       <ul className="cook-history-list">
         {data.entries.map((entry) => (
           <li key={entry.id} className="cook-history-item">

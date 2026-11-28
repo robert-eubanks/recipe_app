@@ -25,9 +25,11 @@ const UPLOADS_DIR = path.join(process.env.DATA_DIR || __dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 // Photos are held in memory, then resized and written by saveResizedPhoto.
+const MAX_PHOTO_MB = 25;
+const MAX_IMPORT_FILE_MB = 15;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: MAX_PHOTO_MB * 1024 * 1024 },
   fileFilter: (req, file, cb) => cb(null, file.mimetype.startsWith('image/'))
 });
 
@@ -35,7 +37,7 @@ const upload = multer({
 // UPLOADS_DIR, which stays reserved for actual recipe photos.
 const importUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }
+  limits: { fileSize: MAX_IMPORT_FILE_MB * 1024 * 1024 }
 });
 
 function deleteUploadedFile(imagePath) {
@@ -438,7 +440,11 @@ app.get('/api/categories', async (req, res) => {
 // Create category
 app.post('/api/categories', async (req, res) => {
   try {
-    const { name } = req.body;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
+    if (!name) return res.status(400).json({ error: 'Category name is required' });
+    if (name.length > 50) return res.status(400).json({ error: 'Category name must be 50 characters or fewer' });
+    const existing = await db.get('SELECT name FROM categories WHERE LOWER(name) = LOWER(?)', [name]);
+    if (existing) return res.status(409).json({ error: `A category named "${existing.name}" already exists` });
     const result = await db.run('INSERT INTO categories (name) VALUES (?)', [name]);
     res.status(201).json({ id: result.lastID, name });
   } catch (error) {
@@ -561,6 +567,24 @@ app.get('/api/health', (req, res) => {
 });
 
 // Start server
+// Last-resort error handler: always answer with JSON (never an HTML stack
+// trace) so the frontend can show people what actually went wrong.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      const isImport = req.path.startsWith('/api/import');
+      const mb = isImport ? MAX_IMPORT_FILE_MB : MAX_PHOTO_MB;
+      return res.status(413).json({ error: `That file is too large (the limit is ${mb} MB)`, errors: [`That file is too large (the limit is ${mb} MB)`] });
+    }
+    return res.status(400).json({ error: `Upload problem: ${err.message}` });
+  }
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request was not valid JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The request was too large' });
+  console.error(err);
+  res.status(500).json({ error: err.message || 'Unexpected server error' });
+});
+
 app.listen(PORT, () => {
   console.log(`\n🍳 Recipe API server running on http://localhost:${PORT}`);
   console.log(`📁 Database: recipes.db`);

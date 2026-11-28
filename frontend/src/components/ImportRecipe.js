@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import { describeError } from '../utils/errors';
 import RecipeFormFields from './RecipeFormFields';
 import { useRecipeFormState, buildRecipeFormData } from '../hooks/useRecipeFormState';
 
@@ -51,7 +52,7 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
       const res = await axios.post('/api/import/url', { url: urlInput.trim() });
       handleImportResponse(res.data);
     } catch (err) {
-      setLoadError('Import failed unexpectedly. Please try again.');
+      setLoadError(describeError(err, 'Import failed'));
       setMode('choose');
     }
   };
@@ -67,7 +68,7 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
       const res = await axios.post('/api/import/file', fd);
       handleImportResponse(res.data);
     } catch (err) {
-      setLoadError('Import failed unexpectedly. Please try again.');
+      setLoadError(describeError(err, 'Import failed'));
       setMode('choose');
     }
   };

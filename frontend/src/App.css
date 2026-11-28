@@ -484,3 +484,13 @@
 .login-card button { padding: 10px; font-size: 15px; background: #222; color: white; border: none; border-radius: 4px; cursor: pointer; }
 .login-card button:disabled { opacity: 0.5; cursor: default; }
 .login-error { margin: 0; color: #b00020; font-size: 14px; }
+
+/* Add category */
+.add-category-link { color: #9c4a3c; margin-top: 4px; }
+.add-category-form { margin-top: 6px; padding: 0 4px; }
+.add-category-form input { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+.add-category-form .error-message { margin: 6px 0 0; padding: 6px 8px; font-size: 13px; }
+.add-category-actions { display: flex; gap: 6px; margin-top: 6px; }
+.add-category-actions button { padding: 5px 12px; font-size: 13px; border: 1px solid #ccc; background: white; border-radius: 4px; cursor: pointer; }
+.add-category-actions button[type="submit"] { background: #222; color: white; border-color: #222; }
+.add-category-actions button:disabled { opacity: 0.5; cursor: default; }
