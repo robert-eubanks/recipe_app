@@ -5,7 +5,7 @@ import CookLogForm from './CookLogForm';
 import CookHistory from './CookHistory';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksChanged }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNotes, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -42,6 +42,13 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
     const next = n === recipe.rating ? 0 : n;
     handleRatingChange(next);
     onRate(recipe.id, next);
+  };
+
+  // Saved immediately too. Rejects on failure so the editor can show why. The
+  // edit form's copy is synced so a later Save doesn't revert the new note.
+  const handleSaveNotes = async (text) => {
+    const saved = await onSaveNotes(recipe.id, text);
+    handleInputChange({ target: { name: 'notes', value: saved ?? '' } });
   };
 
   if (isLogging) {
@@ -103,7 +110,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
 
   return (
     <div className="recipe-detail-wrapper">
-      <Layout recipe={recipe} onRatingChange={handleRate} />
+      <Layout recipe={recipe} onRatingChange={handleRate} onNotesChange={onSaveNotes && handleSaveNotes} />
       <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
       <div className="recipe-actions">
         <button className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>

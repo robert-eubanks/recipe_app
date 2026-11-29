@@ -319,6 +319,26 @@ app.put('/api/recipes/:id/rating', async (req, res) => {
   }
 });
 
+// Set or clear a recipe's notes without touching anything else (used by the
+// inline note editor in view mode; the full PUT rewrites ingredients and steps too).
+const MAX_NOTES_LENGTH = 10000;
+app.put('/api/recipes/:id/notes', async (req, res) => {
+  try {
+    if (req.body?.notes !== undefined && req.body?.notes !== null && typeof req.body.notes !== 'string') {
+      return res.status(400).json({ error: 'notes must be text' });
+    }
+    const notes = (req.body?.notes || '').trim() || null;
+    if (notes && notes.length > MAX_NOTES_LENGTH) {
+      return res.status(400).json({ error: `Notes must be ${MAX_NOTES_LENGTH.toLocaleString('en-US')} characters or fewer` });
+    }
+    const result = await db.run('UPDATE recipes SET notes = ? WHERE id = ?', [notes, req.params.id]);
+    if (!result.changes) return res.status(404).json({ error: 'Recipe not found' });
+    res.json({ notes });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // ==================== COOK LOG ====================
 
 // Paginated cook history for a recipe, newest first
@@ -601,6 +621,7 @@ app.listen(PORT, () => {
   console.log(`  PUT    /api/recipes/:id      - Update recipe`);
   console.log(`  DELETE /api/recipes/:id      - Delete recipe`);
   console.log(`  PUT    /api/recipes/:id/rating - Set rating`);
+  console.log(`  PUT    /api/recipes/:id/notes  - Set notes`);
   console.log(`  GET    /api/recipes/:id/cooks  - Cook history (paged)`);
   console.log(`  POST   /api/recipes/:id/cooks  - Log a cook`);
   console.log(`  GET    /api/categories       - Get all categories`);

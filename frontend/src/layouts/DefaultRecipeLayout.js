@@ -1,5 +1,6 @@
 import React from 'react';
 import StarRating from '../components/StarRating';
+import RecipeNotes from '../components/RecipeNotes';
 import './DefaultRecipeLayout.css';
 
 // Groups a flat [{id, text, section}] array into consecutive runs sharing
@@ -28,7 +29,7 @@ const NUTRITION_FIELDS = [
   { key: 'nutrition_cholesterol', label: 'Cholesterol' },
 ];
 
-function DefaultRecipeLayout({ recipe, onRatingChange }) {
+function DefaultRecipeLayout({ recipe, onRatingChange, onNotesChange }) {
   const hasNutrition = NUTRITION_FIELDS.some(({ key }) => recipe[key]);
 
   return (
@@ -137,12 +138,7 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
         </section>
       )}
 
-      {recipe.notes && (
-        <div className="recipe-display-extra">
-          <h2 className="recipe-display-section-header">Notes</h2>
-          <p className="recipe-display-description">{recipe.notes}</p>
-        </div>
-      )}
+      <RecipeNotes notes={recipe.notes} onSave={onNotesChange} />
 
       {recipe.url && (
         <div className="recipe-display-extra">

@@ -494,3 +494,10 @@
 .add-category-actions button { padding: 5px 12px; font-size: 13px; border: 1px solid #ccc; background: white; border-radius: 4px; cursor: pointer; }
 .add-category-actions button[type="submit"] { background: #222; color: white; border-color: #222; }
 .add-category-actions button:disabled { opacity: 0.5; cursor: default; }
+
+/* Inline notes editor (view mode) */
+.recipe-display-section-header .recipe-notes-edit { margin-left: 12px; padding: 0; background: none; border: none; color: #9c4a3c; font-size: 13px; font-weight: normal; letter-spacing: normal; text-transform: none; cursor: pointer; text-decoration: underline; }
+.recipe-notes-text { white-space: pre-wrap; }
+.recipe-notes-input { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; font-size: 15px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
+.recipe-notes-actions { display: flex; gap: 8px; margin-top: 8px; }
+.recipe-notes .error-message { margin: 8px 0 0; }

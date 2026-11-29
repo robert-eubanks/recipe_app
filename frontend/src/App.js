@@ -221,6 +221,16 @@ function App() {
     }
   };
 
+  // Throws on failure so the note editor can show the reason and keep the text.
+  // Returns the saved (trimmed, or null if cleared) notes.
+  const handleSaveNotes = async (recipeId, notes) => {
+    const res = await axios.put(`/api/recipes/${recipeId}/notes`, { notes });
+    const saved = res.data.notes;
+    setSelectedRecipe((prev) => (prev && prev.id === recipeId ? { ...prev, notes: saved } : prev));
+    setRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, notes: saved } : r)));
+    return saved;
+  };
+
   const handleDeleteRecipe = async (recipeId) => {
     if (window.confirm('Are you sure you want to delete this recipe?')) {
       try {
@@ -379,6 +389,7 @@ function App() {
                 categories={categories}
                 onUpdate={handleUpdateRecipe}
                 onRate={handleRateRecipe}
+                onSaveNotes={handleSaveNotes}
                 onDelete={handleDeleteRecipe}
                 onCooksChanged={loadRecipes}
               />
