@@ -68,6 +68,7 @@ test('rejects bytes that are not an image, with a readable message', async () =>
 // sample.* is 160x100: left half red-ish, right half dark; top half greenish.
 const formats = {
   'HEIC (iPhone/Mac)': () => fixture('sample.heic'),
+  'JPEG XL': () => fixture('sample.jxl'),
   'BMP': () => fixture('sample.bmp'),
   'JPEG': () => fixture('sample.jpg'),
   'PNG': () => sharp(fixture('sample.jpg')).png().toBuffer(),
@@ -98,6 +99,16 @@ for (const [label, load] of Object.entries(formats)) {
 test('rejects SVG with a specific message', async () => {
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
   await assert.rejects(saveResizedPhoto(svg, tmpDir(), 6), /SVG/);
+});
+
+test('a JPEG XL saved with a .jpg name is detected by its bytes', async () => {
+  // The Saveur case: browsers save content-negotiated JXL images as .jpg.
+  const name = await saveResizedPhoto(fixture('sample.jxl'), tmpDir(), 8);
+  assert.match(name, /\.jpg$/);
+});
+
+test('a truncated JPEG XL fails cleanly instead of crashing', async () => {
+  await assert.rejects(saveResizedPhoto(fixture('sample.jxl').subarray(0, 40), tmpDir(), 9), UnreadableImageError);
 });
 
 test('a truncated HEIC fails cleanly instead of crashing', async () => {

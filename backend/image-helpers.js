@@ -8,7 +8,7 @@ const MAX_WIDTH = 1600;
 const JPEG_QUALITY = 85;
 
 const UNREADABLE_MESSAGE =
-  "Couldn't read that file as an image. Supported types: JPEG, PNG, WebP, GIF, TIFF, AVIF, HEIC/HEIF and BMP";
+  "Couldn't read that file as an image. Supported types: JPEG, PNG, WebP, GIF, TIFF, AVIF, HEIC/HEIF, JPEG XL and BMP";
 
 class UnreadableImageError extends Error {
   constructor(message = UNREADABLE_MESSAGE) {
@@ -29,6 +29,31 @@ function looksLikeHeif(buffer) {
   );
 }
 
+// JPEG XL: either a bare codestream (FF 0A) or an ISO-BMFF-style container.
+// Increasingly served by sites and saved by browsers under a .jpg name.
+const JXL_CONTAINER = Buffer.from([0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a]);
+function looksLikeJxl(buffer) {
+  return (
+    (buffer.length > 2 && buffer[0] === 0xff && buffer[1] === 0x0a) ||
+    (buffer.length > 12 && buffer.subarray(0, 12).equals(JXL_CONTAINER))
+  );
+}
+
+// The WebAssembly decoder can't fetch its own .wasm file under Node, so load it
+// from disk once and reuse it. The package is ESM, hence the dynamic import.
+let jxlDecoder;
+function getJxlDecoder() {
+  if (!jxlDecoder) {
+    jxlDecoder = (async () => {
+      const { init, default: decode } = await import('@jsquash/jxl/decode.js');
+      await init(undefined, { wasmBinary: fs.readFileSync(require.resolve('@jsquash/jxl/codec/dec/jxl_dec.wasm')) });
+      return decode;
+    })();
+    jxlDecoder.catch(() => { jxlDecoder = undefined; });
+  }
+  return jxlDecoder;
+}
+
 function looksLikeBmp(buffer) {
   return buffer.length > 26 && buffer[0] === 0x42 && buffer[1] === 0x4d;
 }
@@ -39,6 +64,11 @@ async function fallbackDecode(buffer) {
   if (looksLikeHeif(buffer)) {
     const jpeg = await heicConvert({ buffer, format: 'JPEG', quality: 0.95 });
     return sharp(Buffer.from(jpeg));
+  }
+  if (looksLikeJxl(buffer)) {
+    const decode = await getJxlDecoder();
+    const { width, height, data } = await decode(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+    return sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { raw: { width, height, channels: 4 } });
   }
   if (looksLikeBmp(buffer)) {
     const { width, height, data } = bmp.decode(buffer); // data is ABGR
