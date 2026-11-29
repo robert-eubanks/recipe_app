@@ -325,7 +325,7 @@ function RecipeFormFields({
         )}
         <input
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif,.avif,.tif,.tiff,.bmp"
           onChange={(e) => onPhotoFileChange(e.target.files[0] || null)}
         />
       </div>

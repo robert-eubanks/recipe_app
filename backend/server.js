@@ -4,7 +4,7 @@ const bodyParser = require('body-parser');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
-const { saveResizedPhoto } = require('./image-helpers');
+const { saveResizedPhoto, UnreadableImageError } = require('./image-helpers');
 const { createAuth } = require('./auth');
 const db = require('./database');
 const {
@@ -29,8 +29,9 @@ const MAX_PHOTO_MB = 25;
 const MAX_IMPORT_FILE_MB = 15;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_PHOTO_MB * 1024 * 1024 },
-  fileFilter: (req, file, cb) => cb(null, file.mimetype.startsWith('image/'))
+  limits: { fileSize: MAX_PHOTO_MB * 1024 * 1024 }
+  // No mimetype filter: browsers report HEIC and others inconsistently, so
+  // saveResizedPhoto decides from the file's actual bytes.
 });
 
 // For import files (.pdf/.webloc) — kept in memory only, never written to
@@ -373,7 +374,8 @@ app.post('/api/recipes/:id/photo', upload.single('photo'), async (req, res) => {
     try {
       filename = await saveResizedPhoto(req.file.buffer, UPLOADS_DIR, req.params.id);
     } catch (e) {
-      return res.status(400).json({ error: "Couldn't read that file as an image" });
+      if (e instanceof UnreadableImageError) return res.status(400).json({ error: e.message });
+      throw e;
     }
     const result = await applyRecipePhoto(req.params.id, `/uploads/${filename}`, req.body.image_credit);
     if (!result) return res.status(404).json({ error: 'Recipe not found' });
@@ -396,14 +398,17 @@ app.post('/api/recipes/:id/photo-from-url', async (req, res) => {
     const imgRes = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!imgRes.ok) return res.status(400).json({ error: `Couldn't download image: HTTP ${imgRes.status}` });
     const contentType = (imgRes.headers.get('content-type') || '').split(';')[0];
-    if (!contentType.startsWith('image/')) return res.status(400).json({ error: 'URL did not return an image' });
+    // Servers often mislabel images (octet-stream, blank), so only turn away types
+    // that are clearly not images; saveResizedPhoto checks the real bytes.
+    if (/^(text\/|application\/(json|xml|pdf))/.test(contentType)) return res.status(400).json({ error: 'URL did not return an image' });
 
     const buffer = Buffer.from(await imgRes.arrayBuffer());
     let filename;
     try {
       filename = await saveResizedPhoto(buffer, UPLOADS_DIR, req.params.id);
     } catch (e) {
-      return res.status(400).json({ error: "Couldn't read that URL as an image" });
+      if (e instanceof UnreadableImageError) return res.status(400).json({ error: `The image at that URL could not be used. ${e.message}` });
+      throw e;
     }
 
     const result = await applyRecipePhoto(req.params.id, `/uploads/${filename}`, credit);

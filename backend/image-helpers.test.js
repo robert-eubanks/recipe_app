@@ -4,7 +4,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const sharp = require('sharp');
-const { saveResizedPhoto, MAX_WIDTH } = require('./image-helpers');
+const { saveResizedPhoto, UnreadableImageError, MAX_WIDTH } = require('./image-helpers');
+
+const fixture = (name) => fs.readFileSync(path.join(__dirname, 'test-fixtures', name));
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'photo-test-'));
@@ -51,8 +53,53 @@ test('applies EXIF orientation so phone photos are upright', async () => {
   assert.strictEqual(meta.height, 300);
 });
 
-test('rejects bytes that are not an image', async () => {
+test('rejects bytes that are not an image, with a readable message', async () => {
   const dir = tmpDir();
-  await assert.rejects(saveResizedPhoto(Buffer.from('definitely not an image'), dir, 4));
+  await assert.rejects(saveResizedPhoto(Buffer.from('definitely not an image'), dir, 4), (err) => {
+    assert.ok(err instanceof UnreadableImageError);
+    assert.match(err.message, /HEIC/);
+    assert.doesNotMatch(err.message, /vips|source:|bad seek/);
+    return true;
+  });
   assert.deepStrictEqual(fs.readdirSync(dir), []);
+});
+
+// Every common format becomes a JPEG at the right size with the right colors.
+// sample.* is 160x100: left half red-ish, right half dark; top half greenish.
+const formats = {
+  'HEIC (iPhone/Mac)': () => fixture('sample.heic'),
+  'BMP': () => fixture('sample.bmp'),
+  'JPEG': () => fixture('sample.jpg'),
+  'PNG': () => sharp(fixture('sample.jpg')).png().toBuffer(),
+  'WebP': () => sharp(fixture('sample.jpg')).webp().toBuffer(),
+  'GIF': () => sharp(fixture('sample.jpg')).gif().toBuffer(),
+  'TIFF': () => sharp(fixture('sample.jpg')).tiff().toBuffer(),
+  'AVIF': () => sharp(fixture('sample.jpg')).avif().toBuffer(),
+};
+for (const [label, load] of Object.entries(formats)) {
+  test(`accepts ${label} and saves it as a correctly-colored jpeg`, async () => {
+    const dir = tmpDir();
+    const name = await saveResizedPhoto(await load(), dir, 5);
+    const out = path.join(dir, name);
+    const meta = await sharp(out).metadata();
+    assert.strictEqual(meta.format, 'jpeg');
+    assert.strictEqual(meta.width, 160);
+    assert.strictEqual(meta.height, 100);
+    // Top-left quadrant is red-ish (220,200,90); a swapped channel order would fail this.
+    const { data, info } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+    const px = (x, y) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)];
+    const [r, g, b] = px(20, 20);
+    assert.ok(r > 170 && g > 150 && b < 140, `top-left looked wrong: ${r},${g},${b}`);
+    const [r2] = px(140, 80);
+    assert.ok(r2 < 80, `bottom-right should be dark, got red=${r2}`);
+  });
+}
+
+test('rejects SVG with a specific message', async () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
+  await assert.rejects(saveResizedPhoto(svg, tmpDir(), 6), /SVG/);
+});
+
+test('a truncated HEIC fails cleanly instead of crashing', async () => {
+  await assert.rejects(saveResizedPhoto(fixture('sample.heic').subarray(0, 200), tmpDir(), 7), UnreadableImageError);
 });
