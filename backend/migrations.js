@@ -1,0 +1,165 @@
+// Ordered schema migrations. Never edit one that has shipped: add a new entry
+// with the next version number. Each `up` receives a connection that is already
+// inside a transaction, and any error rolls the whole step back.
+//
+// Version 1 is the complete schema as it stood when migrations were introduced.
+// It is written to be safe on databases created by older versions of the app
+// (every statement is idempotent), so existing data is simply stamped as v1.
+
+async function addColumn(conn, table, columnDef) {
+  const column = columnDef.split(' ')[0];
+  const columns = await conn.all(`PRAGMA table_info(${table})`);
+  if (!columns.some((c) => c.name === column)) {
+    await conn.run(`ALTER TABLE ${table} ADD COLUMN ${columnDef}`);
+  }
+}
+
+const v1 = async (conn) => {
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT UNIQUE NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS recipes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      source_file TEXT,
+      category_id INTEGER,
+      servings TEXT,
+      prep_time TEXT,
+      cook_time TEXT,
+      total_time TEXT,
+      notes TEXT,
+      url TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (category_id) REFERENCES categories(id)
+    )`);
+
+  for (const columnDef of [
+    'subtitle TEXT', 'author TEXT', 'description TEXT', 'image_path TEXT', 'image_credit TEXT', 'rating INTEGER',
+    'nutrition_calories TEXT', 'nutrition_protein TEXT', 'nutrition_fat TEXT', 'nutrition_carbs TEXT',
+    'nutrition_fiber TEXT', 'nutrition_sugar TEXT', 'nutrition_sodium TEXT', 'nutrition_cholesterol TEXT',
+    'layout TEXT',
+  ]) {
+    await addColumn(conn, 'recipes', columnDef);
+  }
+
+  for (const table of ['ingredients', 'instructions']) {
+    await conn.run(`
+      CREATE TABLE IF NOT EXISTS ${table} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipe_id INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        order_num INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
+      )`);
+    // Optional sub-recipe grouping (e.g. "Cake" vs "Icing"), null = ungrouped
+    await addColumn(conn, table, 'section TEXT');
+  }
+
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE
+    )`);
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS recipe_tags (
+      recipe_id INTEGER NOT NULL,
+      tag_id INTEGER NOT NULL,
+      PRIMARY KEY (recipe_id, tag_id),
+      FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE,
+      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_tags_tag ON recipe_tags(tag_id)');
+
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS cook_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipe_id INTEGER NOT NULL,
+      cooked_on DATE NOT NULL,
+      review TEXT,
+      cooked_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_cook_log_recipe ON cook_log(recipe_id, cooked_on DESC)');
+
+  // ---- Accounts ----
+  // email and username are unique ignoring case. A user starts as 'invited'
+  // (created by an admin, no password yet), becomes 'active' when they accept
+  // the invitation, and can be 'disabled' by an admin.
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      username TEXT UNIQUE COLLATE NOCASE,
+      password_hash TEXT,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+      status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active', 'disabled')),
+      created_by INTEGER REFERENCES users(id),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      activated_at DATETIME,
+      last_login_at DATETIME
+    )`);
+
+  // Single-use invite and password-reset links. Only a hash of the token is kept.
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS user_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK (type IN ('invite', 'reset')),
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_user_tokens_user ON user_tokens(user_id, type)');
+
+  // Login sessions. The id is a hash of the cookie value.
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)');
+
+  // One rating per person per recipe; the displayed rating is the average.
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS ratings (
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      value INTEGER NOT NULL CHECK (value BETWEEN 1 AND 5),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (recipe_id, user_id)
+    )`);
+
+  // Cumulative notes/comments: anyone can add, each person manages their own.
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      body TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_comments_recipe ON comments(recipe_id, created_at)');
+
+  // Who owns each recipe and who logged each cook. NULL = pre-accounts data,
+  // which is adopted by the first admin and until then editable by admins only.
+  await addColumn(conn, 'recipes', 'owner_id INTEGER REFERENCES users(id)');
+  await addColumn(conn, 'cook_log', 'user_id INTEGER REFERENCES users(id)');
+};
+
+const MIGRATIONS = [{ version: 1, up: v1 }];
+
+module.exports = { MIGRATIONS };

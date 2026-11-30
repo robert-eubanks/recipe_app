@@ -3,7 +3,7 @@ import axios from 'axios';
 import Comments from './Comments';
 import { mount, click, type, submit, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 
 const comment = (id, over = {}) => ({
   id, recipe_id: 5, user_id: 1, username: 'alice', body: `comment ${id}`,
@@ -22,8 +22,8 @@ async function render(list) {
   await flush();
 }
 
-beforeEach(() => { window.confirm = jest.fn(() => true); });
-afterEach(() => { if (view) view.unmount(); jest.resetAllMocks(); });
+beforeEach(() => { window.confirm = vi.fn(() => true); });
+afterEach(() => { if (view) view.unmount(); vi.resetAllMocks(); });
 
 test('loads this recipe\'s comments and shows who wrote each, in order', async () => {
   await render([comment(1, { username: 'alice' }), comment(2, { username: 'bob' })]);
@@ -132,7 +132,7 @@ test('deleting asks first, then removes just that comment', async () => {
 
 test('declining the delete confirmation does nothing', async () => {
   await render([comment(1, { can_delete: true })]);
-  window.confirm = jest.fn(() => false);
+  window.confirm = vi.fn(() => false);
   click(byText(items()[0], 'button', 'Delete'));
   await flush();
   expect(axios.delete).not.toHaveBeenCalled();

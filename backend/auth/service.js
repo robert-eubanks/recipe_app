@@ -112,26 +112,21 @@ const countUsers = async (db) => (await db.get('SELECT COUNT(*) AS n FROM users'
 // notes become their first comment. Safe to re-run: it only touches
 // recipes that still have no owner.
 async function adoptLegacyData(db, adminId) {
-  await db.run('BEGIN IMMEDIATE');
-  try {
-    await db.run(
+  return db.transaction(async (tx) => {
+    await tx.run(
       `INSERT INTO comments (recipe_id, user_id, body, created_at, updated_at)
        SELECT id, ?, TRIM(notes), created_at, created_at FROM recipes
        WHERE owner_id IS NULL AND notes IS NOT NULL AND TRIM(notes) != ''`,
       [adminId]
     );
-    await db.run(
+    await tx.run(
       `INSERT OR IGNORE INTO ratings (recipe_id, user_id, value)
        SELECT id, ?, rating FROM recipes WHERE owner_id IS NULL AND rating BETWEEN 1 AND 5`,
       [adminId]
     );
-    const result = await db.run('UPDATE recipes SET owner_id = ? WHERE owner_id IS NULL', [adminId]);
-    await db.run('COMMIT');
+    const result = await tx.run('UPDATE recipes SET owner_id = ? WHERE owner_id IS NULL', [adminId]);
     return result.changes;
-  } catch (err) {
-    await db.run('ROLLBACK').catch(() => {});
-    throw err;
-  }
+  });
 }
 
 module.exports = {

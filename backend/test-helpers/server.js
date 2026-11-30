@@ -55,6 +55,7 @@ async function startServer({ env = {}, dataDir } = {}) {
   return {
     base: `http://127.0.0.1:${port}`,
     dataDir,
+    proc,
     log: () => log,
     mails,
     mailsTo: (email) => mails().filter((m) => m.to === email),
@@ -63,6 +64,14 @@ async function startServer({ env = {}, dataDir } = {}) {
       const mail = mails().filter((m) => m.to === email).pop();
       const match = mail && mail.text.match(/token=([A-Za-z0-9_-]+)/);
       return match ? match[1] : null;
+    },
+    // Reset emails are sent after the response, so wait for the Nth one to arrive.
+    async waitForMails(email, count = 1, timeoutMs = 5000) {
+      const start = Date.now();
+      while (mails().filter((m) => m.to === email).length < count) {
+        if (Date.now() - start > timeoutMs) throw new Error(`no email #${count} to ${email}`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
     },
     // Direct access to the server's database, for setting up or inspecting state.
     sql(query, params = []) {

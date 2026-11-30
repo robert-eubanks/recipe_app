@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
-function SearchBar({ onSearch, onClear, hasActiveSearch }) {
-  const [query, setQuery] = useState('');
+// `initialQuery` is the search in the address bar, so the box shows it after a
+// reload or when following a link, and empties when you leave the search.
+function SearchBar({ onSearch, onClear, hasActiveSearch, initialQuery = '' }) {
+  const [query, setQuery] = useState(initialQuery);
+  useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
 
   const handleSearch = (e) => {
     e.preventDefault();

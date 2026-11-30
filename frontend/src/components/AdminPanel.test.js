@@ -3,7 +3,7 @@ import axios from 'axios';
 import AdminPanel from './AdminPanel';
 import { mount, click, type, submit, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const users = [
   { id: 1, email: 'boss@example.com', username: 'boss', role: 'admin', status: 'active', recipe_count: 252, last_login_at: '2026-11-20 10:00:00' },
@@ -19,12 +19,12 @@ const btn = (row, label) => byText(row, 'button', label);
 
 async function render(list = users) {
   axios.get.mockResolvedValue({ data: list });
-  view = mount(<AdminPanel currentUserId={1} onDone={jest.fn()} />);
+  view = mount(<AdminPanel currentUserId={1} onDone={vi.fn()} />);
   await flush();
 }
 
-beforeEach(() => { window.confirm = jest.fn(() => true); });
-afterEach(() => { if (view) view.unmount(); jest.resetAllMocks(); });
+beforeEach(() => { window.confirm = vi.fn(() => true); });
+afterEach(() => { if (view) view.unmount(); vi.resetAllMocks(); });
 
 test('lists everyone with their type, status and recipe count', async () => {
   await render();
@@ -104,7 +104,7 @@ test('promoting asks first, then updates the row', async () => {
 
 test('declining the confirmation changes nothing', async () => {
   await render();
-  window.confirm = jest.fn(() => false);
+  window.confirm = vi.fn(() => false);
   click(btn(rowFor('alice@example.com'), 'Disable'));
   await flush();
   expect(axios.patch).not.toHaveBeenCalled();
@@ -160,7 +160,7 @@ test('a failed action shows why and leaves the row alone', async () => {
 
 test('says so if the list cannot be loaded', async () => {
   axios.get.mockRejectedValue({ response: { status: 403, data: { error: 'Administrators only' } } });
-  view = mount(<AdminPanel currentUserId={1} onDone={jest.fn()} />);
+  view = mount(<AdminPanel currentUserId={1} onDone={vi.fn()} />);
   await flush();
   expect(q('[role="alert"]').textContent).toBe("Couldn't load people: Administrators only");
 });

@@ -24,7 +24,7 @@ SQLite means **exactly one machine, one region, one volume**. Do not scale it ou
 ## 1. Before you touch Fly (on your laptop)
 
 - [ ] On `main` with a clean tree: `git status` shows nothing, and `git pull` is up to date.
-- [ ] Tests pass: `(cd backend && npm test)` and `(cd frontend && CI=true npm test)`.
+- [ ] Tests pass: `(cd backend && npm test)` and `(cd frontend && npm test)`.
 - [ ] The container builds and runs locally: `docker build -t recipe-app .`
 - [ ] Docker/Colima is running (only needed for the local check; Fly builds remotely).
 
@@ -81,7 +81,7 @@ Upload (replace `<timestamp>`):
   then `exit`.
 - [ ] Put the files in place and restart so the app opens the new database:
   ```
-  fly ssh console -C "sh -c 'cd /data && mv recipes.db.import recipes.db && rm -f recipes.db-journal && tar xzf uploads.tgz && rm uploads.tgz && ls /data'"
+  fly ssh console -C "sh -c 'cd /data && mv recipes.db.import recipes.db && rm -f recipes.db-wal recipes.db-shm recipes.db-journal && tar xzf uploads.tgz && rm uploads.tgz && ls /data'"
   fly apps restart <your-name>
   ```
 - [ ] `fly logs`: the app started again and did **not** print "No accounts exist yet".

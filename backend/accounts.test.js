@@ -223,7 +223,9 @@ test('a reset link sets a new password once, signs out every session, and is ann
   const device = await makeUser(email, 'resetme');
   assert.strictEqual((await device.get('/api/recipes')).status, 200);
 
+  const before = server.mailsTo(email).length;
   await createClient(server.base).post('/api/auth/forgot', { email });
+  await server.waitForMails(email, before + 1);
   const token = server.tokenFor(email);
   const c = createClient(server.base);
   assert.deepStrictEqual((await c.get(`/api/auth/reset?token=${token}`)).body, { username: 'resetme' });
@@ -242,9 +244,12 @@ test('a reset link sets a new password once, signs out every session, and is ann
 test('a newer reset link voids the older one, and expired links fail', async () => {
   const email = 'twice@example.com';
   await makeUser(email, 'twice');
+  const base = server.mailsTo(email).length;
   await createClient(server.base).post('/api/auth/forgot', { email });
+  await server.waitForMails(email, base + 1);
   const first = server.tokenFor(email);
   await createClient(server.base).post('/api/auth/forgot', { email });
+  await server.waitForMails(email, base + 2);
   const second = server.tokenFor(email);
   assert.strictEqual((await createClient(server.base).get(`/api/auth/reset?token=${first}`)).status, 400);
   await server.sql("UPDATE user_tokens SET expires_at = ? WHERE type = 'reset' AND user_id = (SELECT id FROM users WHERE email = ?)", [Date.now() - 1, email]);

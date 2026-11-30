@@ -3,7 +3,7 @@ import axios from 'axios';
 import RecipeDetail from './RecipeDetail';
 import { mount, click, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 
 const baseRecipe = {
   id: 7,
@@ -29,10 +29,10 @@ async function render(props = {}, recipe = baseRecipe) {
     <RecipeDetail
       recipe={recipe}
       categories={[{ id: 1, name: 'Meat' }]}
-      onUpdate={jest.fn()}
-      onDelete={jest.fn()}
-      onRate={jest.fn()}
-      onCooksChanged={jest.fn()}
+      onUpdate={vi.fn()}
+      onDelete={vi.fn()}
+      onRate={vi.fn()}
+      onCooksChanged={vi.fn()}
       {...props}
     />
   );
@@ -41,7 +41,7 @@ async function render(props = {}, recipe = baseRecipe) {
 
 afterEach(() => {
   if (view) view.unmount();
-  jest.resetAllMocks();
+  vi.resetAllMocks();
 });
 
 const q = (sel) => view.container.querySelector(sel);
@@ -64,7 +64,7 @@ test('your own recipe (or any recipe, as an admin) shows Edit and Delete', async
 });
 
 test('Delete asks the parent to delete this recipe', async () => {
-  const onDelete = jest.fn();
+  const onDelete = vi.fn();
   await render({ onDelete }, { ...baseRecipe, can_edit: true });
   click(byText(view.container, 'button', 'Delete'));
   expect(onDelete).toHaveBeenCalledWith(7);
@@ -106,7 +106,7 @@ test('the average itself is not clickable, only your own rating is', async () =>
 });
 
 test('clicking a star in view mode saves your rating without opening the edit form', async () => {
-  const onRate = jest.fn();
+  const onRate = vi.fn();
   await render({ onRate });
   click(yourStars()[3]);
   expect(onRate).toHaveBeenCalledWith(7, 4);
@@ -114,14 +114,14 @@ test('clicking a star in view mode saves your rating without opening the edit fo
 });
 
 test('you can rate a recipe you cannot edit', async () => {
-  const onRate = jest.fn();
+  const onRate = vi.fn();
   await render({ onRate }, { ...baseRecipe, can_edit: false });
   click(yourStars()[4]);
   expect(onRate).toHaveBeenCalledWith(7, 5);
 });
 
 test('shows your current rating, and clicking it again clears just yours', async () => {
-  const onRate = jest.fn();
+  const onRate = vi.fn();
   await render({ onRate }, { ...baseRecipe, rating_avg: 3, rating_count: 2, my_rating: 4 });
   expect(rows()['Your Rating'].querySelectorAll('.star-filled')).toHaveLength(4);
   expect(rows()['Your Rating'].textContent).toContain('Click your rating again to remove it');
@@ -130,7 +130,7 @@ test('shows your current rating, and clicking it again clears just yours', async
 });
 
 test('re-rating with a different star replaces it', async () => {
-  const onRate = jest.fn();
+  const onRate = vi.fn();
   await render({ onRate }, { ...baseRecipe, rating_avg: 4, rating_count: 1, my_rating: 4 });
   click(yourStars()[1]);
   expect(onRate).toHaveBeenCalledWith(7, 2);

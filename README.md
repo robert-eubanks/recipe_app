@@ -339,6 +339,33 @@ makes local development work with no email setup.
   marked `Secure` automatically.
 - Before accounts were first enabled, the database was copied to
   `recipes.db.bak-pre-accounts` next to it.
+- Importing from a web address (and attaching a photo from one) only reaches public
+  sites: addresses on this machine or a private network are refused, every redirect
+  is re-checked, and the connection goes to the address that was checked. Pages and
+  images are size-limited.
+- Saving a recipe is all-or-nothing (a failure never leaves half a recipe), and
+  input is validated with plain-language errors. Unexpected server errors are logged
+  on the server and shown to people only as a generic message.
+- The server sends a Content-Security-Policy, HSTS (in production) and other
+  security headers. The Docker container runs as an unprivileged user.
+- The database runs in WAL mode and carries a schema version. Changes to the
+  database structure are numbered steps in `backend/migrations.js`; add a new step
+  rather than editing an old one. Before applying a step to an existing database
+  the server copies it to `recipes.db.bak-pre-migration-vN`.
+
+## Development notes
+
+- The frontend uses Vite (not Create React App). `npm start` in `frontend/` runs the
+  dev server on port 3000 and proxies `/api` and `/uploads` to the backend.
+  `npm test` runs the tests once (`npm run test:watch` to keep them running).
+- Every screen has its own address (`/recipe/12`, `/category/3`, `/search?q=soup`,
+  `/people` ...), so the browser's Back button works and a recipe link can be shared.
+  The server answers any of these with the app.
+- Backend code is split into `routes/` (recipes, comments, cooks, categories,
+  import), `recipe-service.js` (queries and validation) and `permissions.js`.
+  Writes that touch several tables use `db.transaction(...)`.
+- Continuous integration (`.github/workflows/ci.yml`) runs both test suites and the
+  production build on every push and pull request.
 
 ## Docker
 

@@ -3,12 +3,12 @@ import axios from 'axios';
 import CookHistory from './CookHistory';
 import { mount, click, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 let view;
 afterEach(() => {
   if (view) view.unmount();
-  jest.resetAllMocks();
+  vi.resetAllMocks();
 });
 
 const entry = (id, over = {}) => ({ id, cooked_on: '2026-10-0' + id, review: `review ${id}`, cooked_by: null, can_delete: true, ...over });
@@ -58,8 +58,8 @@ test('pages through history 5 at a time', async () => {
 test('deleting an entry (after confirm) calls the API and notifies the parent', async () => {
   axios.get.mockResolvedValue({ data: { entries: [entry(1), entry(2)], total: 2, page: 1, limit: 5, pages: 1 } });
   axios.delete.mockResolvedValue({});
-  const onChange = jest.fn();
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  const onChange = vi.fn();
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   view = mount(<CookHistory recipeId={3} refreshKey={0} onChange={onChange} />);
   await flush();
   click(view.container.querySelector('.cook-history-delete'));
@@ -71,7 +71,7 @@ test('deleting an entry (after confirm) calls the API and notifies the parent', 
 
 test('declining the confirm deletes nothing', async () => {
   axios.get.mockResolvedValue({ data: { entries: [entry(1)], total: 1, page: 1, limit: 5, pages: 1 } });
-  jest.spyOn(window, 'confirm').mockReturnValue(false);
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
   view = mount(<CookHistory recipeId={3} refreshKey={0} />);
   await flush();
   click(view.container.querySelector('.cook-history-delete'));
@@ -95,7 +95,7 @@ test('only entries you may delete show a delete button', async () => {
 test('a failed delete shows why and keeps the entry', async () => {
   axios.get.mockResolvedValue({ data: { entries: [entry(1)], total: 1, page: 1, limit: 5, pages: 1 } });
   axios.delete.mockRejectedValue({ response: { status: 403, data: { error: 'You can only delete your own entries' } } });
-  window.confirm = jest.fn(() => true);
+  window.confirm = vi.fn(() => true);
   view = mount(<CookHistory recipeId={3} />);
   await flush();
   click(view.container.querySelector('.cook-history-delete'));

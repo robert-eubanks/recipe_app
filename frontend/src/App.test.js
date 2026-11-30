@@ -3,7 +3,7 @@ import axios from 'axios';
 import App from './App';
 import { mount, click, type, submit, flush, byText } from './testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 
 const daysAgo = (n) => {
   const d = new Date(Date.now() - n * 86400000);
@@ -50,7 +50,7 @@ const cardTitles = () =>
 
 afterEach(() => {
   if (view) view.unmount();
-  jest.resetAllMocks();
+  vi.resetAllMocks();
 });
 
 test('header shows the new title and no subtitle', async () => {
@@ -126,5 +126,68 @@ test('opening a card shows the recipe with a back link to the grid', async () =>
   click(view.container.querySelectorAll('.recipe-card')[0]);
   expect(view.container.querySelector('.browse-heading')).toBeNull();
   click(byText(view.container, 'button', '← Back to list'));
+  expect(view.container.querySelector('.browse-heading')).not.toBeNull();
+});
+
+// ---- addresses ----
+
+const goTo = async (path) => {
+  window.history.pushState(null, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  await flush();
+};
+
+test('opening a recipe puts it in the address bar, and Back returns to the list you came from', async () => {
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Dessert'));
+  expect(window.location.pathname).toBe('/category/2');
+  click(view.container.querySelectorAll('.recipe-card')[0]);
+  expect(window.location.pathname).toMatch(/^\/recipe\/\d+$/);
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(window.location.pathname).toBe('/category/2');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Dessert');
+});
+
+test('a link straight to a recipe opens it', async () => {
+  window.history.replaceState(null, '', '/recipe/5');
+  await renderApp();
+  expect(view.container.querySelector('.recipe-detail-wrapper')).not.toBeNull();
+  expect(view.container.textContent).toContain('Recipe 5');
+});
+
+test('a link to a recipe that does not exist says so', async () => {
+  window.history.replaceState(null, '', '/recipe/9999');
+  await renderApp();
+  expect(view.container.textContent).toMatch(/could not be found/);
+});
+
+test('the browser Back button moves between screens', async () => {
+  await renderApp();
+  await goTo('/category/1');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Soup');
+  await goTo('/new-uncooked');
+  expect(view.container.querySelector('.browse-heading').textContent).toMatch(/not yet cooked/);
+  await goTo('/category/1');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Soup');
+});
+
+test('a search lives in the address, fills the search box, and Clear goes back to the list before it', async () => {
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Soup'));
+  axios.get.mockImplementation((url) => (url === '/api/search' ? Promise.resolve({ data: [recipes[4]] }) : Promise.resolve({ data: [] })));
+  type(view.container.querySelector('.app-header input[type="text"]'), 'five');
+  submit(view.container.querySelector('.app-header form'));
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe('/search?q=five');
+  expect(view.container.querySelector('.app-header input[type="text"]').value).toBe('five');
+
+  click(byText(view.container.querySelector('.app-header'), 'button', 'Clear'));
+  expect(window.location.pathname).toBe('/category/1');
+  expect(view.container.querySelector('.app-header input[type="text"]').value).toBe('');
+});
+
+test('the people page is only for administrators', async () => {
+  window.history.replaceState(null, '', '/people');
+  await renderApp();
   expect(view.container.querySelector('.browse-heading')).not.toBeNull();
 });

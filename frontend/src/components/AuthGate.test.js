@@ -3,10 +3,12 @@ import axios from 'axios';
 import AuthGate, { AuthContext } from './AuthGate';
 import { mount, click, type, submit, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({
-  get: jest.fn(),
-  post: jest.fn(),
-  interceptors: { response: { use: jest.fn(() => 1), eject: jest.fn() } },
+vi.mock('axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    interceptors: { response: { use: vi.fn(() => 1), eject: vi.fn() } },
+  },
 }));
 
 const alice = { id: 1, email: 'alice@example.com', username: 'alice', role: 'user' };
@@ -41,7 +43,7 @@ afterEach(() => {
   if (view) view.unmount();
   view = null;
   go('/');
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 // ---- the basics ----

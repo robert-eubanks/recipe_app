@@ -9,14 +9,14 @@ const open = () => click(byText(view.container, 'button', '+ Add category'));
 const input = () => view.container.querySelector('input');
 
 test('starts collapsed and opens an input when clicked', () => {
-  view = mount(<AddCategory onAdd={jest.fn()} />);
+  view = mount(<AddCategory onAdd={vi.fn()} />);
   expect(input()).toBeNull();
   open();
   expect(input()).not.toBeNull();
 });
 
 test('submits the trimmed name and collapses on success', async () => {
-  const onAdd = jest.fn().mockResolvedValue();
+  const onAdd = vi.fn().mockResolvedValue();
   view = mount(<AddCategory onAdd={onAdd} />);
   open();
   type(input(), '  Salads  ');
@@ -27,7 +27,7 @@ test('submits the trimmed name and collapses on success', async () => {
 });
 
 test('shows the server reason next to the input and keeps the text on failure', async () => {
-  const onAdd = jest.fn().mockRejectedValue({ response: { status: 409, data: { error: 'A category named "Soup" already exists' } } });
+  const onAdd = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'A category named "Soup" already exists' } } });
   view = mount(<AddCategory onAdd={onAdd} />);
   open();
   type(input(), 'soup');
@@ -39,7 +39,7 @@ test('shows the server reason next to the input and keeps the text on failure', 
 });
 
 test('does not submit an empty name', async () => {
-  const onAdd = jest.fn();
+  const onAdd = vi.fn();
   view = mount(<AddCategory onAdd={onAdd} />);
   open();
   submit(view.container.querySelector('form'));
@@ -48,7 +48,7 @@ test('does not submit an empty name', async () => {
 });
 
 test('cancel collapses and clears', () => {
-  view = mount(<AddCategory onAdd={jest.fn()} />);
+  view = mount(<AddCategory onAdd={vi.fn()} />);
   open();
   type(input(), 'x');
   click(byText(view.container, 'button', 'Cancel'));

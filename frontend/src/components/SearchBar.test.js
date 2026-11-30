@@ -6,7 +6,7 @@ let view;
 afterEach(() => view && view.unmount());
 
 test('submitting searches for the typed text', () => {
-  const onSearch = jest.fn();
+  const onSearch = vi.fn();
   view = mount(<SearchBar onSearch={onSearch} onClear={() => {}} hasActiveSearch={false} />);
   type(view.container.querySelector('input'), 'pasta');
   submit(view.container.querySelector('form'));
@@ -14,7 +14,7 @@ test('submitting searches for the typed text', () => {
 });
 
 test('Clear only appears for an active search, and resets the text', () => {
-  const onClear = jest.fn();
+  const onClear = vi.fn();
   view = mount(<SearchBar onSearch={() => {}} onClear={() => {}} hasActiveSearch={false} />);
   expect(byText(view.container, 'button', 'Clear')).toBeUndefined();
   view.unmount();

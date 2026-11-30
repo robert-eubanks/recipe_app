@@ -7,42 +7,15 @@
  */
 
 const { cleanTitle, inferCategory } = require('./recipe-cleanup');
+const { safeGet, isPrivateOrLocalHost, BlockedUrlError } = require('./safe-fetch');
 
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
 // ==================== URL safety ====================
 
-// Rejects non-http(s) URLs and obviously-local/private hosts before any
-// server-side fetch of a user-supplied URL. Not exhaustive (no DNS
-// resolution to catch hostnames that resolve to a private IP) — a
-// pragmatic guard for a personal, single-user app, not a full SSRF defense.
-function isPrivateOrLocalHost(urlString) {
-  let parsed;
-  try {
-    parsed = new URL(urlString);
-  } catch (e) {
-    return true;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true;
-
-  const host = parsed.hostname.toLowerCase();
-  if (host === 'localhost' || host === '::1' || host === '0.0.0.0') return true;
-
-  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4) {
-    const a = parseInt(ipv4[1], 10);
-    const b = parseInt(ipv4[2], 10);
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 169 && b === 254) return true;
-  }
-
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true;
-
-  return false;
-}
+// isPrivateOrLocalHost and the actual fetching live in safe-fetch.js, which also
+// checks resolved addresses and every redirect hop.
 
 // ==================== JSON-LD / schema.org ====================
 
@@ -268,16 +241,17 @@ async function fetchAndParseRecipeUrl(url, categories) {
 
   let html;
   try {
-    const response = await fetch(url, {
+    const response = await safeGet(url, {
       headers: { 'User-Agent': BROWSER_USER_AGENT },
-      signal: AbortSignal.timeout(10000),
+      maxBytes: 5 * 1024 * 1024,
     });
     if (!response.ok) {
       return { ok: false, recipe: {}, image: null, warnings: [], errors: [`Couldn't fetch the page: HTTP ${response.status}`] };
     }
-    html = await response.text();
+    html = response.body.toString('utf8');
   } catch (err) {
-    return { ok: false, recipe: {}, image: null, warnings: [], errors: [`Couldn't fetch the page: ${err.message}`] };
+    const message = err instanceof BlockedUrlError ? err.message : `Couldn't fetch the page: ${err.message}`;
+    return { ok: false, recipe: {}, image: null, warnings: [], errors: [message] };
   }
 
   const schemaRecipe = extractJsonLdRecipe(html);

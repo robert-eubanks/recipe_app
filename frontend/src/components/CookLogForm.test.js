@@ -4,12 +4,12 @@ import CookLogForm, { todayLocal } from './CookLogForm';
 import { AuthContext } from './AuthGate';
 import { mount, click, type, submit, flush, byText } from '../testUtils';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 let view;
 afterEach(() => {
   if (view) view.unmount();
-  jest.resetAllMocks();
+  vi.resetAllMocks();
 });
 
 const recipe = { id: 9, title: 'Chili' };
@@ -20,7 +20,7 @@ test('todayLocal formats the local date as YYYY-MM-DD', () => {
 
 test('saves the cook with date, review and name, then calls onSaved', async () => {
   axios.post.mockResolvedValue({ data: {} });
-  const onSaved = jest.fn();
+  const onSaved = vi.fn();
   view = mount(<CookLogForm recipe={recipe} onSaved={onSaved} onCancel={() => {}} />);
   expect(view.container.textContent).toContain('Cooked: Chili');
 
@@ -40,7 +40,7 @@ test('saves the cook with date, review and name, then calls onSaved', async () =
 test('leaves the name blank (meaning "me") and shows the username as the placeholder', async () => {
   axios.post.mockResolvedValue({ data: {} });
   view = mount(
-    <AuthContext.Provider value={{ user: { username: 'alice' }, logout: jest.fn() }}>
+    <AuthContext.Provider value={{ user: { username: 'alice' }, logout: vi.fn() }}>
       <CookLogForm recipe={recipe} onSaved={() => {}} onCancel={() => {}} />
     </AuthContext.Provider>
   );
@@ -61,7 +61,7 @@ test('does not remember a name between visits (shared devices)', () => {
 
 test('shows the server error and stays on the form when saving fails', async () => {
   axios.post.mockRejectedValue({ response: { data: { error: 'cooked_on must be YYYY-MM-DD' } } });
-  const onSaved = jest.fn();
+  const onSaved = vi.fn();
   view = mount(<CookLogForm recipe={recipe} onSaved={onSaved} onCancel={() => {}} />);
   submit(view.container.querySelector('form'));
   await flush();
@@ -70,7 +70,7 @@ test('shows the server error and stays on the form when saving fails', async () 
 });
 
 test('Cancel calls onCancel without saving', () => {
-  const onCancel = jest.fn();
+  const onCancel = vi.fn();
   view = mount(<CookLogForm recipe={recipe} onSaved={() => {}} onCancel={onCancel} />);
   click(byText(view.container, 'button', 'Cancel'));
   expect(onCancel).toHaveBeenCalled();

@@ -1,0 +1,238 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
+const { saveResizedPhoto, UnreadableImageError } = require('../image-helpers');
+const { safeGet, BlockedUrlError } = require('../safe-fetch');
+const { HttpError, asyncHandler } = require('../errors');
+const { requireRecipeEditor } = require('../permissions');
+const svc = require('../recipe-service');
+
+const MAX_PHOTO_MB = 25;
+
+function createRecipesRouter({ db, uploadsDir }) {
+  const router = express.Router();
+  const requireEditor = requireRecipeEditor(db);
+
+  // Photos are held in memory, then resized and written by saveResizedPhoto.
+  // No mimetype filter: browsers report HEIC and others inconsistently, so
+  // saveResizedPhoto decides from the file's actual bytes.
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO_MB * 1024 * 1024 } });
+
+  const unlinkPhoto = (imagePath) => {
+    if (!imagePath) return;
+    fs.unlink(path.join(uploadsDir, path.basename(imagePath)), (err) => {
+      if (err && err.code !== 'ENOENT') console.error('Error deleting file', imagePath, err);
+    });
+  };
+
+  // Shared by the multipart upload and the photo-from-url path. The database is
+  // updated first, and the old file is removed only after that succeeded, so a
+  // failure can never leave a recipe pointing at a missing photo.
+  async function applyRecipePhoto(recipeId, imagePath, imageCredit) {
+    const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [recipeId]);
+    if (!existing) {
+      unlinkPhoto(imagePath);
+      return null;
+    }
+    try {
+      await db.run('UPDATE recipes SET image_path = ?, image_credit = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [imagePath, imageCredit || null, recipeId]);
+    } catch (err) {
+      unlinkPhoto(imagePath);
+      throw err;
+    }
+    unlinkPhoto(existing.image_path);
+    return { image_path: imagePath, image_credit: imageCredit || null };
+  }
+
+  // ---- reading ----
+
+  router.get('/recipes', asyncHandler(async (req, res) => {
+    const recipes = await db.all(`
+      SELECT r.*, c.name as category_name,
+        (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
+        ${svc.recipeExtrasSql(req.user.id)}
+      FROM recipes r
+      LEFT JOIN categories c ON r.category_id = c.id
+      ${svc.OWNER_JOIN}
+      ORDER BY r.title
+    `);
+    await svc.attachDetails(db, recipes);
+    res.json(recipes.map((r) => svc.shapeRecipe(r, req.user)));
+  }));
+
+  router.get('/recipes/:id', asyncHandler(async (req, res) => {
+    const recipe = await db.get(
+      `SELECT r.*, c.name as category_name, ${svc.recipeExtrasSql(req.user.id)}
+       FROM recipes r LEFT JOIN categories c ON r.category_id = c.id ${svc.OWNER_JOIN} WHERE r.id = ?`,
+      [req.params.id]
+    );
+    if (!recipe) throw new HttpError(404, 'Recipe not found');
+    await svc.attachDetails(db, [recipe]);
+    res.json(svc.shapeRecipe(recipe, req.user));
+  }));
+
+  router.get('/search', asyncHandler(async (req, res) => {
+    const q = String(req.query.q || '').slice(0, 200);
+    const categoryId = req.query.category || null;
+    const pattern = svc.likePattern(q);
+
+    let sql = `
+      SELECT r.*, c.name as category_name, ${svc.recipeExtrasSql(req.user.id)}
+      FROM recipes r
+      LEFT JOIN categories c ON r.category_id = c.id
+      ${svc.OWNER_JOIN}
+      WHERE (r.title LIKE ? ESCAPE '\\'
+        OR r.author LIKE ? ESCAPE '\\'
+        OR r.description LIKE ? ESCAPE '\\'
+        OR r.id IN (SELECT recipe_id FROM ingredients WHERE text LIKE ? ESCAPE '\\')
+        OR r.id IN (SELECT recipe_id FROM comments WHERE body LIKE ? ESCAPE '\\')
+        OR r.id IN (SELECT rt.recipe_id FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE t.name LIKE ? ESCAPE '\\'))
+    `;
+    const params = [pattern, pattern, pattern, pattern, pattern, pattern];
+    if (categoryId) {
+      sql += ' AND r.category_id = ?';
+      params.push(categoryId);
+    }
+    sql += ' ORDER BY r.title';
+
+    const results = await db.all(sql, params);
+    await svc.attachDetails(db, results);
+    res.json(results.map((r) => svc.shapeRecipe(r, req.user)));
+  }));
+
+  // ---- writing ----
+
+  router.post('/recipes', asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const { value: ratingValue, error: ratingError } = svc.validateRating(body.rating);
+    if (ratingError) throw new HttpError(400, ratingError);
+    const firstComment = typeof body.notes === 'string' ? body.notes.trim() : '';
+    if (firstComment.length > svc.MAX_COMMENT_LENGTH) {
+      throw new HttpError(400, `Notes must be ${svc.MAX_COMMENT_LENGTH.toLocaleString('en-US')} characters or fewer`);
+    }
+    const { fields, ingredients, instructions, tags } = await svc.readRecipeFields(db, body, { requireTitle: true });
+
+    // Everything is saved together or not at all. The creator owns the recipe; a
+    // rating given while adding it is their own rating, and any notes typed
+    // become their first comment.
+    const id = await db.transaction(async (tx) => {
+      const columns = ['owner_id', ...Object.keys(fields)];
+      const result = await tx.run(
+        `INSERT INTO recipes (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+        [req.user.id, ...Object.values(fields)]
+      );
+      const recipeId = result.lastID;
+      if (ratingValue) await tx.run('INSERT INTO ratings (recipe_id, user_id, value) VALUES (?, ?, ?)', [recipeId, req.user.id, ratingValue]);
+      if (firstComment) await tx.run('INSERT INTO comments (recipe_id, user_id, body) VALUES (?, ?, ?)', [recipeId, req.user.id, firstComment]);
+      await svc.insertItems(tx, 'ingredients', recipeId, ingredients || []);
+      await svc.insertItems(tx, 'instructions', recipeId, instructions || []);
+      await svc.setRecipeTags(tx, recipeId, tags || []);
+      return recipeId;
+    });
+
+    res.status(201).json({ id, message: 'Recipe created' });
+  }));
+
+  // Only the fields that are sent are changed. Ratings and notes are per-person
+  // now (see /rating and /comments), so editing a recipe never touches them.
+  router.put('/recipes/:id', requireEditor, asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const { fields, ingredients, instructions, tags } = await svc.readRecipeFields(db, body, { requireTitle: false });
+    const removePhoto = Boolean(body.remove_photo);
+    const id = req.recipe.id;
+
+    const removedPath = await db.transaction(async (tx) => {
+      const existing = await tx.get('SELECT image_path FROM recipes WHERE id = ?', [id]);
+      const sets = Object.keys(fields).map((f) => `${f} = ?`);
+      const params = Object.values(fields);
+      if (removePhoto) sets.push('image_path = NULL', 'image_credit = NULL');
+      sets.push('updated_at = CURRENT_TIMESTAMP');
+      await tx.run(`UPDATE recipes SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+
+      if (ingredients) await svc.replaceItems(tx, 'ingredients', id, ingredients);
+      if (instructions) await svc.replaceItems(tx, 'instructions', id, instructions);
+      if (tags) await svc.setRecipeTags(tx, id, tags);
+      return removePhoto ? existing && existing.image_path : null;
+    });
+
+    unlinkPhoto(removedPath); // only once the change is safely saved
+    res.json({ message: 'Recipe updated' });
+  }));
+
+  // Set, change or clear the signed-in user's own rating (0 clears it). Everyone
+  // sees the average; each person has exactly one rating per recipe.
+  router.put('/recipes/:id/rating', asyncHandler(async (req, res) => {
+    const { value, error } = svc.validateRating(req.body?.rating);
+    if (error) throw new HttpError(400, error);
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) throw new HttpError(404, 'Recipe not found');
+
+    if (value === null) {
+      await db.run('DELETE FROM ratings WHERE recipe_id = ? AND user_id = ?', [recipe.id, req.user.id]);
+    } else {
+      await db.run(
+        `INSERT INTO ratings (recipe_id, user_id, value) VALUES (?, ?, ?)
+         ON CONFLICT (recipe_id, user_id) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+        [recipe.id, req.user.id, value]
+      );
+    }
+    const summary = await db.get('SELECT ROUND(AVG(value), 2) AS rating_avg, COUNT(*) AS rating_count FROM ratings WHERE recipe_id = ?', [recipe.id]);
+    res.json({ my_rating: value, ...summary });
+  }));
+
+  router.delete('/recipes/:id', requireEditor, asyncHandler(async (req, res) => {
+    const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [req.recipe.id]);
+    await db.run('DELETE FROM recipes WHERE id = ?', [req.recipe.id]);
+    if (existing) unlinkPhoto(existing.image_path);
+    res.json({ message: 'Recipe deleted' });
+  }));
+
+  // ---- photos ----
+
+  router.post('/recipes/:id/photo', requireEditor, upload.single('photo'), asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(400, 'No photo file provided');
+    let filename;
+    try {
+      filename = await saveResizedPhoto(req.file.buffer, uploadsDir, req.recipe.id);
+    } catch (e) {
+      if (e instanceof UnreadableImageError) throw new HttpError(400, e.message);
+      throw e;
+    }
+    const result = await applyRecipePhoto(req.recipe.id, `/uploads/${filename}`, req.body.image_credit);
+    if (!result) throw new HttpError(404, 'Recipe not found');
+    res.json(result);
+  }));
+
+  // Attach a photo to a recipe by fetching it from a URL (used by imports)
+  router.post('/recipes/:id/photo-from-url', requireEditor, asyncHandler(async (req, res) => {
+    const { url, credit } = req.body || {};
+    if (!url || typeof url !== 'string') throw new HttpError(400, 'No image URL provided');
+
+    let response;
+    try {
+      response = await safeGet(url, { headers: { Accept: 'image/*,*/*;q=0.5' }, maxBytes: MAX_PHOTO_MB * 1024 * 1024 });
+    } catch (e) {
+      if (e instanceof BlockedUrlError) throw new HttpError(400, e.message);
+      throw new HttpError(400, `Couldn't download image: ${e.message}`);
+    }
+    if (!response.ok) throw new HttpError(400, `Couldn't download image: HTTP ${response.status}`);
+    const contentType = String(response.headers['content-type'] || '').split(';')[0];
+    // Servers often mislabel images (octet-stream, blank), so only turn away types
+    // that are clearly not images; saveResizedPhoto checks the real bytes.
+    if (/^(text\/|application\/(json|xml|pdf))/.test(contentType)) throw new HttpError(400, 'URL did not return an image');
+
+    let filename;
+    try {
+      filename = await saveResizedPhoto(response.body, uploadsDir, req.recipe.id);
+    } catch (e) {
+      if (e instanceof UnreadableImageError) throw new HttpError(400, `The image at that URL could not be used. ${e.message}`);
+      throw e;
+    }
+    res.json(await applyRecipePhoto(req.recipe.id, `/uploads/${filename}`, credit));
+  }));
+
+  return router;
+}
+
+module.exports = { createRecipesRouter, MAX_PHOTO_MB };

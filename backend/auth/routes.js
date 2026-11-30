@@ -14,7 +14,11 @@ function createAuthRouter({ db, mailer, config }) {
   const router = express.Router();
 
   const loginByIp = createLimiter({ max: 20, windowMs: FIFTEEN_MIN });
-  const loginByAccount = createLimiter({ max: 10, windowMs: FIFTEEN_MIN });
+  // Failures are counted per account *from one address*, so a stranger who knows
+  // your username can't lock you out by guessing from elsewhere; a much higher
+  // ceiling per account still stops a guesser who rotates addresses.
+  const loginByAccountAndIp = createLimiter({ max: 10, windowMs: FIFTEEN_MIN });
+  const loginByAccount = createLimiter({ max: 60, windowMs: FIFTEEN_MIN });
   const forgotByIp = createLimiter({ max: 10, windowMs: ONE_HOUR });
   const forgotByEmail = createLimiter({ max: 3, windowMs: ONE_HOUR });
   const tokenByIp = createLimiter({ max: 30, windowMs: FIFTEEN_MIN });
@@ -38,7 +42,8 @@ function createAuthRouter({ db, mailer, config }) {
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       const accountKey = identifier.toLowerCase();
 
-      if (loginByIp.isBlocked(req.ip) || loginByAccount.isBlocked(accountKey)) {
+      const pairKey = `${accountKey}|${req.ip}`;
+      if (loginByIp.isBlocked(req.ip) || loginByAccountAndIp.isBlocked(pairKey) || loginByAccount.isBlocked(accountKey)) {
         return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
       }
 
@@ -49,6 +54,7 @@ function createAuthRouter({ db, mailer, config }) {
 
       if (!ok) {
         loginByIp.record(req.ip);
+        loginByAccountAndIp.record(pairKey);
         loginByAccount.record(accountKey);
         return res.status(401).json({ error: BAD_LOGIN });
       }
@@ -57,7 +63,7 @@ function createAuthRouter({ db, mailer, config }) {
         return res.status(403).json({ error: 'This account has been disabled. Contact the administrator.' });
       }
 
-      loginByAccount.clear(accountKey);
+      loginByAccountAndIp.clear(pairKey);
       await startSession(req, res, user);
       res.json({ user: svc.publicUser(user) });
     } catch (err) {
@@ -112,13 +118,18 @@ function createAuthRouter({ db, mailer, config }) {
       }
 
       const hash = await hashPassword(password);
-      // Spending the token first makes a double-submit (or two tabs) harmless.
-      if (!(await svc.consumeToken(db, found.tokenId))) return res.status(400).json({ error: BAD_LINK_INVITE });
-      await db.run(
-        `UPDATE users SET username = ?, password_hash = ?, status = 'active', activated_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND status = 'invited'`,
-        [username, hash, user.id]
-      );
+      // Spending the link and activating the account happen together: if anything
+      // fails (say, the username was just taken) the link is not used up.
+      const accepted = await db.transaction(async (tx) => {
+        if (!(await svc.consumeToken(tx, found.tokenId))) return false;
+        await tx.run(
+          `UPDATE users SET username = ?, password_hash = ?, status = 'active', activated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND status = 'invited'`,
+          [username, hash, user.id]
+        );
+        return true;
+      });
+      if (!accepted) return res.status(400).json({ error: BAD_LINK_INVITE });
       const active = await db.get('SELECT * FROM users WHERE id = ?', [user.id]);
       await startSession(req, res, active);
       res.status(201).json({ user: svc.publicUser(active) });
@@ -132,6 +143,18 @@ function createAuthRouter({ db, mailer, config }) {
 
   // ---- forgotten password ----
 
+  async function sendResetLink(email) {
+    const user = await db.get('SELECT * FROM users WHERE email = ?', [email]);
+    if (!user || user.status !== 'active') return;
+    const token = await svc.issueToken(db, user.id, 'reset', svc.RESET_MS);
+    await mailer.send({
+      to: user.email,
+      subject: 'Reset your Recipe App password',
+      text: `Hi ${user.username},\n\nSomeone (hopefully you) asked to reset your password. This link works once and expires in 1 hour:\n\n${link('/reset-password', token)}\n\nIf you didn't ask for this, you can ignore this email; your password hasn't changed.\n`,
+    });
+  }
+
+
   // Always answers the same way, whether or not the address belongs to an
   // account, so this can't be used to discover who has one.
   router.post('/forgot', async (req, res, next) => {
@@ -142,14 +165,12 @@ function createAuthRouter({ db, mailer, config }) {
       forgotByIp.record(req.ip);
       forgotByEmail.record(email);
 
-      const user = email ? await db.get('SELECT * FROM users WHERE email = ?', [email]) : null;
-      if (user && user.status === 'active') {
-        const token = await svc.issueToken(db, user.id, 'reset', svc.RESET_MS);
-        await mailer.send({
-          to: user.email,
-          subject: 'Reset your Recipe App password',
-          text: `Hi ${user.username},\n\nSomeone (hopefully you) asked to reset your password. This link works once and expires in 1 hour:\n\n${link('/reset-password', token)}\n\nIf you didn't ask for this, you can ignore this email; your password hasn't changed.\n`,
-        });
+      // Everything that depends on whether the account exists happens after the
+      // reply is sent, so how long this takes can't reveal who has an account.
+      if (email) {
+        res.json(reply);
+        sendResetLink(email).catch((err) => console.error('Could not send password reset email:', err.message));
+        return;
       }
       res.json(reply);
     } catch (err) {
@@ -185,10 +206,14 @@ function createAuthRouter({ db, mailer, config }) {
       if (passwordError) return res.status(400).json({ error: passwordError });
 
       const hash = await hashPassword(password);
-      if (!(await svc.consumeToken(db, found.tokenId))) return res.status(400).json({ error: BAD_LINK_RESET });
-      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, user.id]);
-      // Anyone holding an old session (including whoever knew the old password) is signed out.
-      await svc.deleteUserSessions(db, user.id);
+      const changed = await db.transaction(async (tx) => {
+        if (!(await svc.consumeToken(tx, found.tokenId))) return false;
+        await tx.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, user.id]);
+        // Anyone holding an old session (including whoever knew the old password) is signed out.
+        await tx.run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
+        return true;
+      });
+      if (!changed) return res.status(400).json({ error: BAD_LINK_RESET });
       await mailer.send({
         to: user.email,
         subject: 'Your Recipe App password was changed',

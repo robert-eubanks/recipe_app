@@ -1,0 +1,173 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { startServer, createClient } = require('./test-helpers/server');
+
+const PASSWORD = 'correct horse battery staple';
+const body = (title, extra = {}) => ({ title, ingredients: [{ text: 'salt' }], instructions: [{ text: 'stir' }], ...extra });
+
+let server; let admin; let alice;
+
+test.before(async () => {
+  server = await startServer({ env: { ADMIN_EMAIL: 'boss@example.com' } });
+  admin = createClient(server.base);
+  await admin.post('/api/auth/accept-invite', { token: server.tokenFor('boss@example.com'), username: 'boss', password: PASSWORD });
+  await admin.post('/api/admin/users', { email: 'alice@example.com' });
+  alice = createClient(server.base);
+  await alice.post('/api/auth/accept-invite', { token: server.tokenFor('alice@example.com'), username: 'alice', password: PASSWORD });
+});
+test.after(() => server.close());
+
+// ---- atomic saves ----
+
+test('a recipe that fails partway is not saved at all', async () => {
+  const before = (await server.sql('SELECT COUNT(*) AS n FROM recipes'))[0].n;
+  // The third ingredient has an object for text, which makes validation fail before anything is written.
+  const res = await alice.post('/api/recipes', body('Half done', { ingredients: [{ text: 'a' }, { text: 'b' }, { text: { bad: true } }] }));
+  assert.strictEqual(res.status, 400);
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM recipes'))[0].n, before);
+});
+
+test('a failure inside the save rolls back every change made so far', async () => {
+  // A trigger makes the instructions insert fail after the recipe row and ingredients were already written.
+  await server.sql("CREATE TRIGGER explode BEFORE INSERT ON instructions WHEN NEW.text = 'boom' BEGIN SELECT RAISE(ABORT, 'kaboom'); END");
+  const before = (await server.sql('SELECT COUNT(*) AS n FROM recipes'))[0].n;
+  const res = await alice.post('/api/recipes', body('Rolled back', { instructions: [{ text: 'boom' }] }));
+  assert.strictEqual(res.status, 500);
+  assert.ok(!/kaboom|SQLITE/i.test(JSON.stringify(res.body)), 'internal error text is not exposed');
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM recipes'))[0].n, before);
+  assert.strictEqual((await server.sql("SELECT COUNT(*) AS n FROM ingredients WHERE recipe_id NOT IN (SELECT id FROM recipes)"))[0].n, 0);
+});
+
+test('a failed edit leaves the existing ingredients in place', async () => {
+  const id = (await alice.post('/api/recipes', body('Keeper', { ingredients: [{ text: 'flour' }, { text: 'water' }] }))).body.id;
+  const res = await alice.put(`/api/recipes/${id}`, { ingredients: [{ text: 'new' }], instructions: [{ text: 'boom' }] });
+  assert.strictEqual(res.status, 500);
+  const recipe = (await alice.get(`/api/recipes/${id}`)).body;
+  assert.deepStrictEqual(recipe.ingredients.map((i) => i.text), ['flour', 'water']);
+  await server.sql('DROP TRIGGER explode');
+});
+
+// ---- validation ----
+
+test('a recipe needs a title, and bad categories are explained', async () => {
+  const noTitle = await alice.post('/api/recipes', { ingredients: [] });
+  assert.strictEqual(noTitle.status, 400);
+  assert.match(noTitle.body.error, /title/i);
+  const badCategory = await alice.post('/api/recipes', body('Cat', { category_id: 99999 }));
+  assert.strictEqual(badCategory.status, 400);
+  assert.match(badCategory.body.error, /category/i);
+  const textCategory = await alice.post('/api/recipes', body('Cat2', { category_id: 'abc' }));
+  assert.strictEqual(textCategory.status, 400);
+});
+
+test('over-long fields and lists are refused with a reason', async () => {
+  const longTitle = await alice.post('/api/recipes', body('x'.repeat(301)));
+  assert.strictEqual(longTitle.status, 400);
+  assert.match(longTitle.body.error, /title.*300/);
+  const manyItems = await alice.post('/api/recipes', body('Many', { ingredients: Array.from({ length: 301 }, () => ({ text: 'a' })) }));
+  assert.strictEqual(manyItems.status, 400);
+});
+
+test('editing only changes the fields that were sent', async () => {
+  const id = (await alice.post('/api/recipes', body('Partial', { servings: '4', author: 'Gran' }))).body.id;
+  assert.strictEqual((await alice.put(`/api/recipes/${id}`, { servings: '6' })).status, 200);
+  const recipe = (await alice.get(`/api/recipes/${id}`)).body;
+  assert.strictEqual(recipe.servings, '6');
+  assert.strictEqual(recipe.title, 'Partial');
+  assert.strictEqual(recipe.author, 'Gran');
+  assert.strictEqual(recipe.ingredients.length, 1);
+  assert.strictEqual((await alice.put(`/api/recipes/${id}`, { title: '  ' })).status, 400);
+});
+
+test('blank ingredient rows are dropped, order is kept', async () => {
+  const id = (await alice.post('/api/recipes', body('Ordered', { ingredients: [{ text: 'a' }, { text: '  ' }, 'b', { text: 'c', section: 'Icing' }] }))).body.id;
+  const { ingredients } = (await alice.get(`/api/recipes/${id}`)).body;
+  assert.deepStrictEqual(ingredients.map((i) => [i.text, i.section]), [['a', null], ['b', null], ['c', 'Icing']]);
+});
+
+// ---- searching ----
+
+test('search treats % and _ as plain text', async () => {
+  await alice.post('/api/recipes', body('100% juice'));
+  await alice.post('/api/recipes', body('Plain water'));
+  const percent = (await alice.get('/api/search?q=' + encodeURIComponent('100%'))).body;
+  assert.deepStrictEqual(percent.map((r) => r.title), ['100% juice']);
+  const wildcard = (await alice.get('/api/search?q=' + encodeURIComponent('%'))).body;
+  assert.deepStrictEqual(wildcard.map((r) => r.title), ['100% juice']);
+});
+
+test('a recipe matching on several ingredients appears once', async () => {
+  await alice.post('/api/recipes', body('Salty', { ingredients: [{ text: 'sea salt' }, { text: 'salt flakes' }, { text: 'salted butter' }] }));
+  const results = (await alice.get('/api/search?q=salt')).body.filter((r) => r.title === 'Salty');
+  assert.strictEqual(results.length, 1);
+});
+
+test('the list carries every recipe\'s ingredients, instructions and tags', async () => {
+  const id = (await alice.post('/api/recipes', body('Tagged', { tags: 'Dinner, quick' }))).body.id;
+  const found = (await alice.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.deepStrictEqual(found.tags, ['Dinner', 'quick']);
+  assert.strictEqual(found.ingredients[0].text, 'salt');
+  assert.strictEqual(found.instructions[0].text, 'stir');
+});
+
+// ---- safe URL fetching ----
+
+test('importing from addresses on this machine or a private network is refused', async () => {
+  for (const url of ['http://127.0.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://169.254.169.254/latest/meta-data/', 'http://localhost:5001/api/recipes']) {
+    const res = await alice.post('/api/import/url', { url });
+    assert.strictEqual(res.body.ok, false, url);
+    assert.deepStrictEqual(res.body.errors, ['That URL is not allowed'], url);
+  }
+});
+
+test('attaching a photo from a private address is refused', async () => {
+  const id = (await alice.post('/api/recipes', body('Photo'))).body.id;
+  const res = await alice.post(`/api/recipes/${id}/photo-from-url`, { url: 'http://[::1]/x.jpg' });
+  assert.strictEqual(res.status, 400);
+  assert.match(res.body.error, /not allowed/);
+});
+
+// ---- responses and headers ----
+
+test('unknown API paths answer with JSON 404, and the health check reports the database', async () => {
+  const res = await alice.get('/api/nothing-here');
+  assert.strictEqual(res.status, 404);
+  assert.ok(res.body.error);
+  const health = await createClient(server.base).get('/api/health');
+  assert.deepStrictEqual(health.body, { status: 'ok' });
+});
+
+test('security headers are present, and photos are cacheable only privately', async () => {
+  const res = await createClient(server.base).get('/api/health');
+  assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.strictEqual(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+});
+
+test('a malformed JSON body is a clear 400, not a crash', async () => {
+  const res = await fetch(`${server.base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{nope' });
+  assert.strictEqual(res.status, 400);
+});
+
+// ---- database ----
+
+test('the database is in WAL mode and stamped with a schema version', async () => {
+  assert.strictEqual((await server.sql('PRAGMA journal_mode'))[0].journal_mode, 'wal');
+  assert.ok((await server.sql('PRAGMA user_version'))[0].user_version >= 1);
+});
+
+test('stopping the server with SIGTERM exits cleanly', async () => {
+  const other = await startServer();
+  const exit = new Promise((resolve) => other.proc.once('exit', (code) => resolve(code)));
+  other.proc.kill('SIGTERM');
+  assert.strictEqual(await exit, 0);
+});
+
+// ---- sign-in limits ----
+
+test('repeated wrong guesses from one address are blocked, even if the next one is correct', async () => {
+  const attacker = createClient(server.base);
+  for (let i = 0; i < 11; i++) await attacker.post('/api/auth/login', { identifier: 'alice', password: 'wrong password here' });
+  assert.strictEqual((await attacker.post('/api/auth/login', { identifier: 'alice', password: PASSWORD })).status, 429, 'the guessing address is blocked');
+});

@@ -28,7 +28,7 @@ test('falls back to "Food" placeholder and "Uncategorized"', () => {
 });
 
 test('clicking a card selects that recipe', () => {
-  const onSelect = jest.fn();
+  const onSelect = vi.fn();
   view = mount(<RecipeGrid recipes={recipes} onSelectRecipe={onSelect} />);
   click(view.container.querySelectorAll('.recipe-card')[1]);
   expect(onSelect).toHaveBeenCalledWith(recipes[1]);

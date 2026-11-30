@@ -11,6 +11,7 @@ import AddCategory from './components/AddCategory';
 import ChangePassword from './components/ChangePassword';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
+import { useRoute, navigate, paths, isBrowseRoute } from './utils/router';
 
 const RECENT_COUNT = 10;
 const NEW_WINDOW_MONTHS = 2;
@@ -27,21 +28,28 @@ function isRecentlyAdded(recipe) {
 
 function App() {
   const { user, logout } = useContext(AuthContext);
+  const route = useRoute();
   const [recipes, setRecipes] = useState([]);
+  const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [categories, setCategories] = useState([]);
-  const [selectedRecipe, setSelectedRecipe] = useState(null);
-  const [showForm, setShowForm] = useState(false);
-  const [showImport, setShowImport] = useState(false);
   const [searchResults, setSearchResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [view, setView] = useState({ type: 'recent' });
-  const [searchKey, setSearchKey] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef(null);
-  const [panel, setPanel] = useState(null); // null | 'password' | 'admin'
+
+  // The screen is decided by the address (see utils/router.js). The recipe on
+  // screen is looked up in the list, so it is never a stale copy.
+  const selectedRecipe = route.name === 'recipe' ? recipes.find((r) => r.id === route.recipeId) || null : null;
+
+  // Back and Cancel return to the last list you were looking at.
+  const lastBrowse = useRef(paths.home());
+  const lastList = useRef(paths.home()); // like lastBrowse, but never a search
+  if (isBrowseRoute(route)) lastBrowse.current = route.url;
+  if (isBrowseRoute(route) && route.name !== 'search') lastList.current = route.url;
+  const goBack = () => navigate(lastBrowse.current);
 
   // Fetch all recipes on mount
   useEffect(() => {
@@ -71,6 +79,7 @@ function App() {
       console.error(err);
     } finally {
       setLoading(false);
+      setRecipesLoaded(true);
     }
   };
 
@@ -89,41 +98,42 @@ function App() {
     await loadCategories();
   };
 
-  const handleSearch = async (query) => {
+  const handleSearch = (query) => {
     if (!query.trim()) {
-      setSearchResults(null);
+      handleClearSearch();
       return;
     }
+    navigate(paths.search(query.trim()));
+  };
 
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/search', {
-        params: { q: query }
-      });
-      setSearchResults(response.data);
-      setPanel(null);
-      setSelectedRecipe(null);
-      setShowForm(false);
-      setShowImport(false);
-      setError(null);
-    } catch (err) {
-      setError(describeError(err, 'Search failed'));
-      console.error(err);
-    } finally {
-      setLoading(false);
+  const handleClearSearch = () => navigate(lastList.current);
+
+  // Whenever the address is a search, fetch its results.
+  useEffect(() => {
+    if (route.name !== 'search') {
+      setSearchResults(null);
+      return undefined;
     }
-  };
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoading(true);
+        const response = await axios.get('/api/search', { params: { q: route.q } });
+        if (cancelled) return;
+        setSearchResults(response.data);
+        setError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setError(describeError(err, 'Search failed'));
+        console.error(err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [route.name, route.q]);
 
-  const handleClearSearch = () => {
-    setSearchResults(null);
-  };
-
-  const handleSelectRecipe = (recipe) => {
-    setPanel(null);
-    setSelectedRecipe(recipe);
-    setShowForm(false);
-    setShowImport(false);
-  };
+  const handleSelectRecipe = (recipe) => navigate(paths.recipe(recipe.id));
 
   const uploadPhoto = async (recipeId, photoFile, imageCredit) => {
     const fd = new FormData();
@@ -154,7 +164,7 @@ function App() {
         console.error(err);
       }
     }
-    setShowForm(false);
+    navigate(paths.home(), { replace: true });
     await loadRecipes();
     setError(photoError);
   };
@@ -182,7 +192,7 @@ function App() {
       photoError = photoFailureMessage(err);
       console.error(err);
     }
-    setShowImport(false);
+    navigate(paths.home(), { replace: true });
     await loadRecipes();
     setError(photoError);
   };
@@ -204,17 +214,9 @@ function App() {
         console.error(err);
       }
     }
-    try {
-      // Stay on this recipe after saving, with its freshly-saved data — PUT
-      // itself doesn't return the updated recipe, so re-fetch it.
-      const refreshed = await axios.get(`/api/recipes/${selectedRecipe.id}`);
-      setSelectedRecipe(refreshed.data);
-      await loadRecipes();
-      setError(photoError);
-    } catch (err) {
-      setError(describeError(err, 'Recipe updated, but it could not be reloaded'));
-      console.error(err);
-    }
+    // Stay on this recipe after saving; reloading the list refreshes it.
+    await loadRecipes();
+    setError(photoError);
   };
 
   // Saves your own rating, then shows the new average (which includes everyone's).
@@ -223,7 +225,6 @@ function App() {
       const res = await axios.put(`/api/recipes/${recipeId}/rating`, { rating });
       const { my_rating, rating_avg, rating_count } = res.data;
       const apply = (r) => (r.id === recipeId ? { ...r, my_rating, rating_avg, rating_count } : r);
-      setSelectedRecipe((prev) => (prev ? apply(prev) : prev));
       setRecipes((prev) => prev.map(apply));
       setSearchResults((prev) => (prev ? prev.map(apply) : prev));
       setError(null);
@@ -237,7 +238,7 @@ function App() {
     if (window.confirm('Are you sure you want to delete this recipe?')) {
       try {
         await axios.delete(`/api/recipes/${recipeId}`);
-        setSelectedRecipe(null);
+        navigate(lastBrowse.current, { replace: true });
         loadRecipes();
         setError(null);
       } catch (err) {
@@ -247,53 +248,28 @@ function App() {
     }
   };
 
-  // Switch the main pane to a browse view (recent / category / new & uncooked)
-  // and drop anything else that was covering it.
-  const openPanel = (name) => {
-    setAccountOpen(false);
-    setSelectedRecipe(null);
-    setShowForm(false);
-    setShowImport(false);
-    setPanel(name);
-  };
-
-  const goToView = (nextView) => {
-    setView(nextView);
-    setPanel(null);
-    setSelectedRecipe(null);
-    setShowForm(false);
-    setShowImport(false);
-    setSearchResults(null);
-    setSearchKey((k) => k + 1); // remounts SearchBar to reset its text
-  };
-
-  const openForm = (which) => {
+  const go = (path) => {
     setMenuOpen(false);
-    setPanel(null);
-    setSelectedRecipe(null);
-    setShowForm(which === 'add');
-    setShowImport(which === 'import');
+    setAccountOpen(false);
+    navigate(path);
   };
 
   const { heading, gridRecipes, emptyMessage } = browseContent();
 
   function browseContent() {
-    if (searchResults !== null) {
-      return {
-        heading: `Search results (${searchResults.length})`,
-        gridRecipes: searchResults,
-        emptyMessage: 'No recipes match your search',
-      };
+    if (route.name === 'search') {
+      const results = searchResults || [];
+      return { heading: `Search results (${results.length})`, gridRecipes: results, emptyMessage: 'No recipes match your search' };
     }
-    if (view.type === 'category') {
-      const name = categories.find((c) => c.id === view.categoryId)?.name || 'Category';
+    if (route.name === 'category') {
+      const name = categories.find((c) => c.id === route.categoryId)?.name || 'Category';
       return {
         heading: name,
-        gridRecipes: recipes.filter((r) => r.category_id === view.categoryId),
+        gridRecipes: recipes.filter((r) => r.category_id === route.categoryId),
         emptyMessage: 'No recipes in this category yet',
       };
     }
-    if (view.type === 'new-uncooked') {
+    if (route.name === 'new-uncooked') {
       return {
         heading: `Added in the last ${NEW_WINDOW_MONTHS} months, not yet cooked`,
         gridRecipes: recipes.filter((r) => isRecentlyAdded(r) && !r.cook_count),
@@ -307,23 +283,23 @@ function App() {
     };
   }
 
-  const browsing = !showForm && !showImport && !selectedRecipe && !panel;
-  const activeView = searchResults === null && browsing ? view : null;
+  const isAdmin = user?.role === 'admin';
+  const screen = route.name === 'people' && !isAdmin ? 'home' : route.name;
 
   return (
     <div className="app">
       <header className="app-header">
         <h1>
-          <button type="button" className="app-title" onClick={() => goToView({ type: 'recent' })}>
+          <button type="button" className="app-title" onClick={() => go(paths.home())}>
             🍳 Eat Me
           </button>
         </h1>
 
         <SearchBar
-          key={searchKey}
           onSearch={handleSearch}
           onClear={handleClearSearch}
-          hasActiveSearch={searchResults !== null}
+          hasActiveSearch={route.name === 'search'}
+          initialQuery={route.name === 'search' ? route.q : ''}
         />
 
         <div className="header-menu" ref={menuRef}>
@@ -339,8 +315,8 @@ function App() {
           </button>
           {menuOpen && (
             <div className="header-menu-popup" role="menu">
-              <button type="button" role="menuitem" onClick={() => openForm('add')}>+ Add Recipe</button>
-              <button type="button" role="menuitem" onClick={() => openForm('import')}>⬇ Import Recipe</button>
+              <button type="button" role="menuitem" onClick={() => go(paths.add())}>+ Add Recipe</button>
+              <button type="button" role="menuitem" onClick={() => go(paths.import())}>⬇ Import Recipe</button>
             </div>
           )}
         </div>
@@ -358,10 +334,10 @@ function App() {
           </button>
           {accountOpen && (
             <div className="header-menu-popup" role="menu">
-              {user?.role === 'admin' && (
-                <button type="button" role="menuitem" onClick={() => openPanel('admin')}>Manage people</button>
+              {isAdmin && (
+                <button type="button" role="menuitem" onClick={() => go(paths.people())}>Manage people</button>
               )}
-              <button type="button" role="menuitem" onClick={() => openPanel('password')}>Change password</button>
+              <button type="button" role="menuitem" onClick={() => go(paths.password())}>Change password</button>
               <button type="button" role="menuitem" onClick={logout}>Log out</button>
             </div>
           )}
@@ -373,8 +349,8 @@ function App() {
           <nav aria-label="Browse recipes">
             <button
               type="button"
-              className={`sidebar-link ${activeView?.type === 'new-uncooked' ? 'active' : ''}`}
-              onClick={() => goToView({ type: 'new-uncooked' })}
+              className={`sidebar-link ${route.name === 'new-uncooked' ? 'active' : ''}`}
+              onClick={() => go(paths.newUncooked())}
             >
               New &amp; not cooked
             </button>
@@ -384,8 +360,8 @@ function App() {
               <button
                 key={cat.id}
                 type="button"
-                className={`sidebar-link ${activeView?.type === 'category' && activeView.categoryId === cat.id ? 'active' : ''}`}
-                onClick={() => goToView({ type: 'category', categoryId: cat.id })}
+                className={`sidebar-link ${route.name === 'category' && route.categoryId === cat.id ? 'active' : ''}`}
+                onClick={() => go(paths.category(cat.id))}
               >
                 {cat.name}
               </button>
@@ -398,46 +374,42 @@ function App() {
           {error && <div className="error-message">{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 
-          {panel === 'password' ? (
-            <ChangePassword onDone={() => setPanel(null)} />
-          ) : panel === 'admin' ? (
-            <AdminPanel currentUserId={user?.id} onDone={() => setPanel(null)} />
-          ) : showImport ? (
+          {screen === 'password' ? (
+            <ChangePassword onDone={goBack} />
+          ) : screen === 'people' ? (
+            <AdminPanel currentUserId={user?.id} onDone={goBack} />
+          ) : screen === 'import' ? (
             <ImportRecipe
               categories={categories}
               onSubmit={handleImportedRecipe}
-              onCancel={() => setShowImport(false)}
-              onStartManualEntry={() => { setShowImport(false); setShowForm(true); }}
+              onCancel={goBack}
+              onStartManualEntry={() => navigate(paths.add(), { replace: true })}
             />
-          ) : showForm ? (
-            <RecipeForm
-              categories={categories}
-              onSubmit={handleAddRecipe}
-              onCancel={() => setShowForm(false)}
-            />
-          ) : selectedRecipe ? (
+          ) : screen === 'add' ? (
+            <RecipeForm categories={categories} onSubmit={handleAddRecipe} onCancel={goBack} />
+          ) : screen === 'recipe' ? (
             <>
-              <button type="button" className="back-link" onClick={() => setSelectedRecipe(null)}>
+              <button type="button" className="back-link" onClick={goBack}>
                 ← Back to list
               </button>
-              <RecipeDetail
-                key={selectedRecipe.id}
-                recipe={selectedRecipe}
-                categories={categories}
-                onUpdate={handleUpdateRecipe}
-                onRate={handleRateRecipe}
-                onDelete={handleDeleteRecipe}
-                onCooksChanged={loadRecipes}
-              />
+              {selectedRecipe ? (
+                <RecipeDetail
+                  key={selectedRecipe.id}
+                  recipe={selectedRecipe}
+                  categories={categories}
+                  onUpdate={handleUpdateRecipe}
+                  onRate={handleRateRecipe}
+                  onDelete={handleDeleteRecipe}
+                  onCooksChanged={loadRecipes}
+                />
+              ) : recipesLoaded && !loading ? (
+                <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
+              ) : null}
             </>
           ) : (
             <section>
               <h2 className="browse-heading">{heading}</h2>
-              <RecipeGrid
-                recipes={gridRecipes}
-                onSelectRecipe={handleSelectRecipe}
-                emptyMessage={emptyMessage}
-              />
+              <RecipeGrid recipes={gridRecipes} onSelectRecipe={handleSelectRecipe} emptyMessage={emptyMessage} />
             </section>
           )}
         </main>

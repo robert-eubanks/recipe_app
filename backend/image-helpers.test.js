@@ -114,3 +114,27 @@ test('a truncated JPEG XL fails cleanly instead of crashing', async () => {
 test('a truncated HEIC fails cleanly instead of crashing', async () => {
   await assert.rejects(saveResizedPhoto(fixture('sample.heic').subarray(0, 200), tmpDir(), 7), UnreadableImageError);
 });
+
+test('a tiny BMP that declares an enormous picture is refused before any decoding', async () => {
+  const bmp = Buffer.alloc(60);
+  bmp.write('BM', 0);
+  bmp.writeInt32LE(40, 14);
+  bmp.writeInt32LE(40000, 18);
+  bmp.writeInt32LE(40000, 22);
+  await assert.rejects(saveResizedPhoto(bmp, tmpDir(), 5), /too large to process/);
+});
+
+test('a HEIC that declares an enormous picture is refused before any decoding', async () => {
+  const heic = Buffer.from(fixture('sample.heic'));
+  for (let i = heic.indexOf('ispe', 0, 'latin1'); i !== -1; i = heic.indexOf('ispe', i + 4, 'latin1')) {
+    heic.writeUInt32BE(30000, i + 8);
+    heic.writeUInt32BE(30000, i + 12);
+  }
+  await assert.rejects(saveResizedPhoto(heic, tmpDir(), 5), /too large to process/);
+});
+
+test('the declared size is read correctly from real HEIC and JPEG XL files', () => {
+  const { heifPixels, jxlPixels } = require('./image-helpers');
+  assert.strictEqual(heifPixels(fixture('sample.heic')), 160 * 100);
+  assert.strictEqual(jxlPixels(fixture('sample.jxl')), 160 * 100);
+});

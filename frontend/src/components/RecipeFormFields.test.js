@@ -179,7 +179,7 @@ test('Remove Section asks for confirmation first, and only removes on confirm', 
   click(byText('Add Section'));
   expect(sectionButtons().length).toBe(2);
 
-  const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
   click(byText('Remove Section'));
   expect(confirmSpy).toHaveBeenCalled();
   expect(sectionButtons().length).toBe(2);
@@ -193,7 +193,7 @@ test('Remove Section asks for confirmation first, and only removes on confirm', 
 
 test('removing the last section hides the editors until a new one is added', () => {
   click(sectionsCheckbox());
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   click(byText('Remove Section'));
 
   expect(sectionButtons().length).toBe(0);
