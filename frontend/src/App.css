@@ -495,12 +495,6 @@
 .add-category-actions button[type="submit"] { background: #222; color: white; border-color: #222; }
 .add-category-actions button:disabled { opacity: 0.5; cursor: default; }
 
-/* Inline notes editor (view mode) */
-.recipe-display-section-header .recipe-notes-edit { margin-left: 12px; padding: 0; background: none; border: none; color: #9c4a3c; font-size: 13px; font-weight: normal; letter-spacing: normal; text-transform: none; cursor: pointer; text-decoration: underline; }
-.recipe-notes-text { white-space: pre-wrap; }
-.recipe-notes-input { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; font-size: 15px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
-.recipe-notes-actions { display: flex; gap: 8px; margin-top: 8px; }
-.recipe-notes .error-message { margin: 8px 0 0; }
 
 /* Account screens */
 .login-card .auth-title { margin: 0 0 4px; font-size: 18px; font-weight: 600; text-align: center; color: #333; }
@@ -555,3 +549,27 @@
   .admin-table td[data-label]::before { content: attr(data-label); color: #888; font-size: 12px; }
   .admin-actions { justify-content: flex-start; padding-top: 6px; }
 }
+
+/* Ratings */
+.rating-summary { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rating-number { font-size: 14px; color: #444; }
+.rating-hint { font-size: 12.5px; color: #888; }
+.recipe-card-rating { margin-top: 2px; font-size: 13px; color: #444; }
+.recipe-card-rating-count { color: #888; }
+.recipe-display-added-by { color: #888; }
+
+/* Comments */
+.comments { margin-top: 28px; }
+.comments-empty { color: #888; font-size: 14px; margin: 4px 0 12px; }
+.comment-list { list-style: none; margin: 0 0 16px; padding: 0; }
+.comment { padding: 12px 0; border-bottom: 1px solid #eee; }
+.comment-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.comment-author { font-size: 14px; }
+.comment-date { font-size: 12.5px; color: #888; }
+.comment-actions { margin-left: auto; display: inline-flex; gap: 10px; }
+.comment-actions button { background: none; border: none; padding: 0; font-size: 13px; color: #9c4a3c; cursor: pointer; text-decoration: underline; }
+.comment-actions button:disabled { opacity: 0.5; cursor: default; }
+.comment-body { margin: 0; white-space: pre-wrap; line-height: 1.5; }
+.comment-input { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; font-size: 15px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
+.comment-form-actions { display: flex; gap: 8px; margin-top: 8px; }
+.comment .error-message, .comment-new .error-message { margin: 8px 0 0; }

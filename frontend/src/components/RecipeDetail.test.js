@@ -1,7 +1,7 @@
 import React from 'react';
 import axios from 'axios';
 import RecipeDetail from './RecipeDetail';
-import { mount, click, type, submit, flush, byText } from '../testUtils';
+import { mount, click, flush, byText } from '../testUtils';
 
 jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
 
@@ -9,8 +9,11 @@ const baseRecipe = {
   id: 7,
   title: 'Osso Buco',
   category_id: 1,
-  rating: null,
-  notes: null,
+  owner_username: 'alice',
+  can_edit: false,
+  rating_avg: null,
+  rating_count: 0,
+  my_rating: null,
   tags: [],
   ingredients: [{ id: 1, text: 'veal shanks', section: null }],
   instructions: [{ id: 1, text: 'Braise.', section: null }],
@@ -18,7 +21,10 @@ const baseRecipe = {
 
 let view;
 async function render(props = {}, recipe = baseRecipe) {
-  axios.get.mockResolvedValue({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
   view = mount(
     <RecipeDetail
       recipe={recipe}
@@ -26,12 +32,11 @@ async function render(props = {}, recipe = baseRecipe) {
       onUpdate={jest.fn()}
       onDelete={jest.fn()}
       onRate={jest.fn()}
-      onSaveNotes={jest.fn().mockResolvedValue('saved')}
       onCooksChanged={jest.fn()}
       {...props}
     />
   );
-  await flush(); // let the cook-history panel finish loading
+  await flush();
 }
 
 afterEach(() => {
@@ -39,88 +44,103 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-const stars = () => view.container.querySelectorAll('.star');
-const notesTextarea = () => view.container.querySelector('textarea[aria-label="Notes"]');
-const notesSection = () => view.container.querySelector('.recipe-notes');
+const q = (sel) => view.container.querySelector(sel);
+const rows = () => Object.fromEntries([...view.container.querySelectorAll('.recipe-display-meta-row')].map((r) => [r.firstElementChild.textContent, r]));
+const yourStars = () => rows()['Your Rating'].querySelectorAll('.star');
 
-// ---- rating, without entering edit mode ----
+// ---- who can change a recipe ----
 
-test('clicking a star in view mode saves the rating right away', async () => {
-  const onRate = jest.fn();
-  await render({ onRate });
-  click(stars()[3]);
-  expect(onRate).toHaveBeenCalledWith(7, 4);
-  expect(view.container.querySelector('form')).toBeNull(); // still in view mode
+test("someone else's recipe shows no Edit or Delete, but you can still log a cook", async () => {
+  await render();
+  expect(byText(view.container, 'button', 'Edit')).toBeUndefined();
+  expect(byText(view.container, 'button', 'Delete')).toBeUndefined();
+  expect(byText(view.container, 'button', 'Cooked Today')).toBeDefined();
 });
 
-test('clicking the current rating clears it', async () => {
+test('your own recipe (or any recipe, as an admin) shows Edit and Delete', async () => {
+  await render({}, { ...baseRecipe, can_edit: true });
+  expect(byText(view.container, 'button', 'Edit')).toBeDefined();
+  expect(byText(view.container, 'button', 'Delete')).toBeDefined();
+});
+
+test('Delete asks the parent to delete this recipe', async () => {
+  const onDelete = jest.fn();
+  await render({ onDelete }, { ...baseRecipe, can_edit: true });
+  click(byText(view.container, 'button', 'Delete'));
+  expect(onDelete).toHaveBeenCalledWith(7);
+});
+
+test('says who added the recipe', async () => {
+  await render();
+  expect(q('.recipe-display-added-by').textContent).toBe('Added by alice');
+});
+
+test('the edit form has no rating or notes, since those are per person', async () => {
+  await render({}, { ...baseRecipe, can_edit: true });
+  click(byText(view.container, 'button', 'Edit'));
+  expect(q('form.recipe-detail')).not.toBeNull(); // the edit form itself
+  expect(q('textarea[name="notes"]')).toBeNull();
+  expect(q('.star-rating')).toBeNull();
+});
+
+// ---- ratings: the average for everyone, plus your own ----
+
+test('shows the average and how many people rated', async () => {
+  await render({}, { ...baseRecipe, rating_avg: 4.67, rating_count: 3 });
+  expect(rows().Rating.textContent).toContain('4.7 (3 ratings)');
+  expect(rows().Rating.querySelectorAll('.star-filled')).toHaveLength(5); // 4.67 rounds to 5 stars
+});
+
+test('says so when nobody has rated yet, and uses the singular for one rating', async () => {
+  await render();
+  expect(rows().Rating.textContent).toContain('No ratings yet');
+  view.unmount();
+  await render({}, { ...baseRecipe, rating_avg: 3, rating_count: 1 });
+  expect(rows().Rating.textContent).toContain('3.0 (1 rating)');
+});
+
+test('the average itself is not clickable, only your own rating is', async () => {
+  await render({}, { ...baseRecipe, rating_avg: 4, rating_count: 2 });
+  expect(rows().Rating.querySelector('.star-rating-interactive')).toBeNull();
+  expect(rows()['Your Rating'].querySelector('.star-rating-interactive')).not.toBeNull();
+});
+
+test('clicking a star in view mode saves your rating without opening the edit form', async () => {
   const onRate = jest.fn();
-  await render({ onRate }, { ...baseRecipe, rating: 4 });
-  click(stars()[3]);
+  await render({ onRate });
+  click(yourStars()[3]);
+  expect(onRate).toHaveBeenCalledWith(7, 4);
+  expect(q('form.recipe-detail')).toBeNull(); // still in view mode
+});
+
+test('you can rate a recipe you cannot edit', async () => {
+  const onRate = jest.fn();
+  await render({ onRate }, { ...baseRecipe, can_edit: false });
+  click(yourStars()[4]);
+  expect(onRate).toHaveBeenCalledWith(7, 5);
+});
+
+test('shows your current rating, and clicking it again clears just yours', async () => {
+  const onRate = jest.fn();
+  await render({ onRate }, { ...baseRecipe, rating_avg: 3, rating_count: 2, my_rating: 4 });
+  expect(rows()['Your Rating'].querySelectorAll('.star-filled')).toHaveLength(4);
+  expect(rows()['Your Rating'].textContent).toContain('Click your rating again to remove it');
+  click(yourStars()[3]);
   expect(onRate).toHaveBeenCalledWith(7, 0);
 });
 
-// ---- notes, without entering edit mode ----
+test('re-rating with a different star replaces it', async () => {
+  const onRate = jest.fn();
+  await render({ onRate }, { ...baseRecipe, rating_avg: 4, rating_count: 1, my_rating: 4 });
+  click(yourStars()[1]);
+  expect(onRate).toHaveBeenCalledWith(7, 2);
+});
 
-test('a recipe with no notes offers "+ Add note"', async () => {
+// ---- comments live on the page ----
+
+test('the recipe page includes the notes & comments thread for this recipe', async () => {
   await render();
-  expect(byText(notesSection(), 'button', '+ Add note')).toBeDefined();
-  expect(notesTextarea()).toBeNull();
-});
-
-test('existing notes are shown with an Edit link', async () => {
-  await render({}, { ...baseRecipe, notes: 'Use less salt.' });
-  expect(notesSection().textContent).toContain('Use less salt.');
-  expect(byText(notesSection(), 'button', 'Edit')).toBeDefined();
-});
-
-test('adding a note saves it without entering edit mode', async () => {
-  const onSaveNotes = jest.fn().mockResolvedValue('Serve with gremolata');
-  await render({ onSaveNotes });
-  click(byText(notesSection(), 'button', '+ Add note'));
-  type(notesTextarea(), 'Serve with gremolata');
-  submit(notesSection().querySelector('form'));
-  await flush();
-  expect(onSaveNotes).toHaveBeenCalledWith(7, 'Serve with gremolata');
-  expect(notesTextarea()).toBeNull(); // editor closed
-  expect(view.container.querySelector('.recipe-detail')).toBeNull(); // never entered edit mode
-});
-
-test('editing starts from the current note', async () => {
-  await render({}, { ...baseRecipe, notes: 'Original' });
-  click(byText(notesSection(), 'button', 'Edit'));
-  expect(notesTextarea().value).toBe('Original');
-});
-
-test('Cancel discards the draft and leaves the note unchanged', async () => {
-  const onSaveNotes = jest.fn();
-  await render({ onSaveNotes }, { ...baseRecipe, notes: 'Original' });
-  click(byText(notesSection(), 'button', 'Edit'));
-  type(notesTextarea(), 'Changed my mind');
-  click(byText(notesSection(), 'button', 'Cancel'));
-  expect(onSaveNotes).not.toHaveBeenCalled();
-  expect(notesSection().textContent).toContain('Original');
-});
-
-test('a failed save shows the reason and keeps what was typed', async () => {
-  const onSaveNotes = jest.fn().mockRejectedValue({ response: { status: 400, data: { error: 'Notes must be 10,000 characters or fewer' } } });
-  await render({ onSaveNotes });
-  click(byText(notesSection(), 'button', '+ Add note'));
-  type(notesTextarea(), 'important tip');
-  submit(notesSection().querySelector('form'));
-  await flush();
-  expect(notesSection().querySelector('[role="alert"]').textContent)
-    .toBe("Couldn't save note: Notes must be 10,000 characters or fewer");
-  expect(notesTextarea().value).toBe('important tip');
-});
-
-test("a saved note shows up in the edit form so a later Save doesn't revert it", async () => {
-  const onSaveNotes = jest.fn().mockResolvedValue('Fresh note');
-  await render({ onSaveNotes });
-  click(byText(notesSection(), 'button', '+ Add note'));
-  type(notesTextarea(), 'Fresh note');
-  submit(notesSection().querySelector('form'));
-  await flush();
-  click(byText(view.container, 'button', 'Edit')); // the recipe-level Edit button
-  expect(view.container.querySelector('textarea[name="notes"]').value).toBe('Fresh note');
+  expect(axios.get).toHaveBeenCalledWith('/api/recipes/7/comments');
+  expect(view.container.textContent).toContain('Notes & Comments');
+  expect(q('textarea[aria-label="Add a note or comment"]')).not.toBeNull();
 });

@@ -3,9 +3,10 @@ import RecipeFormFields from './RecipeFormFields';
 import { getLayoutComponent } from '../layouts';
 import CookLogForm from './CookLogForm';
 import CookHistory from './CookHistory';
+import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNotes, onCooksChanged }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -24,7 +25,6 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNo
     handleRemoveSection,
     handleToggleSections,
     handleApplyNutrition,
-    handleRatingChange,
     cleanFormData,
   } = useRecipeFormState(recipe);
 
@@ -36,20 +36,9 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNo
     setIsEditing(false);
   };
 
-  // Saved immediately (no edit mode needed). Clicking the current rating clears it.
-  // The edit form's copy is kept in sync so a later Save doesn't revert it.
-  const handleRate = (n) => {
-    const next = n === recipe.rating ? 0 : n;
-    handleRatingChange(next);
-    onRate(recipe.id, next);
-  };
-
-  // Saved immediately too. Rejects on failure so the editor can show why. The
-  // edit form's copy is synced so a later Save doesn't revert the new note.
-  const handleSaveNotes = async (text) => {
-    const saved = await onSaveNotes(recipe.id, text);
-    handleInputChange({ target: { name: 'notes', value: saved ?? '' } });
-  };
+  // Your own rating, saved immediately (no edit mode). Clicking your current
+  // rating again clears it. Everyone else's ratings are untouched.
+  const handleRate = (n) => onRate(recipe.id, n === recipe.my_rating ? 0 : n);
 
   if (isLogging) {
     return (
@@ -91,7 +80,6 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNo
           onRenameSection={handleRenameSection}
           onRemoveSection={handleRemoveSection}
           onApplyNutrition={handleApplyNutrition}
-          onRatingChange={handleRatingChange}
           onPhotoFileChange={setPhotoFile}
           existingPhoto={recipe.image_path ? { path: recipe.image_path, title: recipe.title } : null}
           removePhoto={removePhoto}
@@ -110,12 +98,14 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onSaveNo
 
   return (
     <div className="recipe-detail-wrapper">
-      <Layout recipe={recipe} onRatingChange={handleRate} onNotesChange={onSaveNotes && handleSaveNotes} />
+      <Layout recipe={recipe} onRatingChange={handleRate} />
+      <Comments recipeId={recipe.id} />
       <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
       <div className="recipe-actions">
         <button className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
-        <button className="btn btn-primary" onClick={() => setIsEditing(true)}>Edit</button>
-        <button className="btn btn-danger" onClick={() => onDelete(recipe.id)}>Delete</button>
+        {/* Only the person who added a recipe (or an admin) can change or delete it. */}
+        {recipe.can_edit && <button className="btn btn-primary" onClick={() => setIsEditing(true)}>Edit</button>}
+        {recipe.can_edit && <button className="btn btn-danger" onClick={() => onDelete(recipe.id)}>Delete</button>}
       </div>
     </div>
   );

@@ -59,6 +59,7 @@ function RecipeForm({ categories, onSubmit, onCancel }) {
         onRatingChange={handleRatingChange}
         onPhotoFileChange={setPhotoFile}
         showSourceFile
+        isNewRecipe
       />
 
       <div className="form-actions">

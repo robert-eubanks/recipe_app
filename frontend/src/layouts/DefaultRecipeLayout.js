@@ -1,6 +1,5 @@
 import React from 'react';
 import StarRating from '../components/StarRating';
-import RecipeNotes from '../components/RecipeNotes';
 import './DefaultRecipeLayout.css';
 
 // Groups a flat [{id, text, section}] array into consecutive runs sharing
@@ -29,7 +28,7 @@ const NUTRITION_FIELDS = [
   { key: 'nutrition_cholesterol', label: 'Cholesterol' },
 ];
 
-function DefaultRecipeLayout({ recipe, onRatingChange, onNotesChange }) {
+function DefaultRecipeLayout({ recipe, onRatingChange }) {
   const hasNutrition = NUTRITION_FIELDS.some(({ key }) => recipe[key]);
 
   return (
@@ -39,6 +38,7 @@ function DefaultRecipeLayout({ recipe, onRatingChange, onNotesChange }) {
           <h1 className="recipe-display-title">{recipe.title}</h1>
           {recipe.subtitle && <p className="recipe-display-subtitle">{recipe.subtitle}</p>}
           {recipe.author && <p className="recipe-display-byline">By {recipe.author}</p>}
+          {recipe.owner_username && <p className="recipe-display-byline recipe-display-added-by">Added by {recipe.owner_username}</p>}
           {recipe.updated_at && (
             <p className="recipe-display-updated">
               Updated {new Date(recipe.updated_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
@@ -76,8 +76,26 @@ function DefaultRecipeLayout({ recipe, onRatingChange, onNotesChange }) {
         )}
         <div className="recipe-display-meta-row">
           <span className="recipe-display-meta-label">Rating</span>
-          <StarRating rating={recipe.rating || 0} onChange={onRatingChange} readOnly={!onRatingChange} />
+          <span className="rating-summary">
+            <StarRating rating={Math.round(recipe.rating_avg || 0)} readOnly />
+            <span className="rating-number">
+              {recipe.rating_count > 0
+                ? `${Number(recipe.rating_avg).toFixed(1)} (${recipe.rating_count} ${recipe.rating_count === 1 ? 'rating' : 'ratings'})`
+                : 'No ratings yet'}
+            </span>
+          </span>
         </div>
+        {onRatingChange && (
+          <div className="recipe-display-meta-row">
+            <span className="recipe-display-meta-label">Your Rating</span>
+            <span className="rating-summary">
+              <StarRating rating={recipe.my_rating || 0} onChange={onRatingChange} />
+              <span className="rating-number rating-hint">
+                {recipe.my_rating ? 'Click your rating again to remove it' : 'Click a star to rate'}
+              </span>
+            </span>
+          </div>
+        )}
       </div>
 
       {recipe.tags && recipe.tags.length > 0 && (
@@ -138,7 +156,6 @@ function DefaultRecipeLayout({ recipe, onRatingChange, onNotesChange }) {
         </section>
       )}
 
-      <RecipeNotes notes={recipe.notes} onSave={onNotesChange} />
 
       {recipe.url && (
         <div className="recipe-display-extra">

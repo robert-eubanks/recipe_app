@@ -130,6 +130,7 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
           onRatingChange={handleRatingChange}
           onPhotoFileChange={setPhotoFile}
           showSourceFile
+          isNewRecipe
           existingPhoto={importResult.image ? { path: importResult.image.url, title: formData.title } : null}
         />
 

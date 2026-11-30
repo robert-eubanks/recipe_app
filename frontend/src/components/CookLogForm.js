@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import axios from 'axios';
-
-const NAME_KEY = 'recipe-app:cooked-by';
+import { AuthContext } from './AuthGate';
+import { serverMessage } from '../utils/errors';
 
 // Local-timezone YYYY-MM-DD (toISOString would give the UTC date, which can
 // be tomorrow/yesterday in the evening).
@@ -11,17 +11,12 @@ export function todayLocal() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function readSavedName() {
-  try {
-    return localStorage.getItem(NAME_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
 function CookLogForm({ recipe, onSaved, onCancel }) {
   const [cookedOn, setCookedOn] = useState(todayLocal());
-  const [cookedBy, setCookedBy] = useState(readSavedName);
+  const { user } = useContext(AuthContext);
+  // Blank means "me" (the server fills in the signed-in username). Not remembered
+  // between visits, so a shared device never shows the previous person's name.
+  const [cookedBy, setCookedBy] = useState('');
   const [review, setReview] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -36,14 +31,9 @@ function CookLogForm({ recipe, onSaved, onCancel }) {
         review,
         cooked_by: cookedBy,
       });
-      try {
-        localStorage.setItem(NAME_KEY, cookedBy.trim());
-      } catch {
-        // Remembering the name is a convenience only
-      }
       onSaved();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to save');
+      setError(serverMessage(err, 'Failed to save'));
       setSaving(false);
     }
   };
@@ -71,8 +61,9 @@ function CookLogForm({ recipe, onSaved, onCancel }) {
             type="text"
             value={cookedBy}
             onChange={(e) => setCookedBy(e.target.value)}
-            placeholder="Your name"
+            placeholder={user?.username || 'Your name'}
           />
+          <p className="auth-hint">Leave blank to log it as you.</p>
         </div>
       </div>
 

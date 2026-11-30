@@ -56,7 +56,9 @@ function CookHistory({ recipeId, refreshKey, onChange }) {
             <div className="cook-history-head">
               <strong>{formatCookedOn(entry.cooked_on)}</strong>
               {entry.cooked_by && <span className="cook-history-by"> — {entry.cooked_by}</span>}
-              <button className="cook-history-delete" onClick={() => handleDelete(entry.id)} title="Delete entry">✕</button>
+              {entry.can_delete && (
+                <button className="cook-history-delete" onClick={() => handleDelete(entry.id)} title="Delete entry">✕</button>
+              )}
             </div>
             {entry.review && <p className="cook-history-review">{entry.review}</p>}
           </li>

@@ -21,6 +21,7 @@ function RecipeFormFields({
   onRatingChange,
   onPhotoFileChange,
   showSourceFile = false,
+  isNewRecipe = false,
   existingPhoto,
   removePhoto,
   onRemovePhotoChange,
@@ -341,10 +342,12 @@ function RecipeFormFields({
         />
       </div>
 
-      <div className="form-group">
-        <label>Rating</label>
-        <StarRating rating={formData.rating} onChange={onRatingChange} />
-      </div>
+      {isNewRecipe && (
+        <div className="form-group">
+          <label>Your Rating</label>
+          <StarRating rating={formData.rating} onChange={onRatingChange} />
+        </div>
+      )}
 
       <NutritionFieldEditor
         formData={formData}
@@ -352,15 +355,18 @@ function RecipeFormFields({
         onApplyNutrition={onApplyNutrition}
       />
 
-      <div className="form-group">
-        <label>Notes</label>
-        <textarea
-          name="notes"
-          value={formData.notes}
-          onChange={onFieldChange}
-          placeholder="Tips, variations, or notes"
-        />
-      </div>
+      {isNewRecipe && (
+        <div className="form-group">
+          <label>Your Notes</label>
+          <textarea
+            name="notes"
+            value={formData.notes}
+            onChange={onFieldChange}
+            placeholder="Tips, variations, or notes"
+          />
+          <p className="auth-hint">Posted as your first comment. Others can add their own once the recipe is saved.</p>
+        </div>
+      )}
 
       <div className="form-group">
         <label>URL</label>

@@ -21,6 +21,12 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
             </div>
             <div className="recipe-card-title">{recipe.title}</div>
             <div className="recipe-card-category">{recipe.category_name || 'Uncategorized'}</div>
+            {recipe.rating_count > 0 && (
+              <div className="recipe-card-rating" aria-label={`Average rating ${Number(recipe.rating_avg).toFixed(1)} out of 5 from ${recipe.rating_count} ${recipe.rating_count === 1 ? 'rating' : 'ratings'}`}>
+                <span aria-hidden="true">★ {Number(recipe.rating_avg).toFixed(1)}</span>
+                <span className="recipe-card-rating-count" aria-hidden="true"> ({recipe.rating_count})</span>
+              </div>
+            )}
           </button>
         </li>
       ))}

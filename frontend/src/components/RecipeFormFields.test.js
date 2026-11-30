@@ -10,7 +10,7 @@ let root;
 let latestFormData;
 let latestHasSections;
 
-function Harness() {
+function Harness({ isNewRecipe = false }) {
   const {
     formData,
     hasSections,
@@ -45,6 +45,7 @@ function Harness() {
       onApplyNutrition={handleApplyNutrition}
       onRatingChange={handleRatingChange}
       onPhotoFileChange={() => {}}
+      isNewRecipe={isNewRecipe}
     />
   );
 }
@@ -216,4 +217,21 @@ test('unchecking the box again shows every item from every section, nothing is l
   expect(latestHasSections).toBe(false);
   const texts = Array.from(editorFor('Ingredients').querySelectorAll('input[type="text"]')).map((i) => i.value);
   expect(texts).toEqual(['2 cups flour', '1 cup powdered sugar']);
+});
+
+// Ratings and notes are per-person, so they are only asked for when adding a
+// recipe (they become the author's own rating and first comment).
+test('editing an existing recipe does not show a rating or notes field', () => {
+  expect(editorFor('Your Rating')).toBeUndefined();
+  expect(editorFor('Your Notes')).toBeUndefined();
+  expect(container.querySelector('textarea[name="notes"]')).toBeNull();
+  expect(container.querySelector('.star-rating')).toBeNull();
+});
+
+test('adding a recipe asks for your rating and your notes', () => {
+  act(() => { root.render(<Harness isNewRecipe />); });
+  expect(editorFor('Your Rating')).toBeTruthy();
+  expect(container.querySelector('.star-rating')).not.toBeNull();
+  expect(editorFor('Your Notes')).toBeTruthy();
+  expect(container.textContent).toMatch(/Posted as your first comment/);
 });

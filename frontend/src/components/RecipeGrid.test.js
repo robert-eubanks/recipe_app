@@ -38,3 +38,17 @@ test('shows the empty message when there are no recipes', () => {
   view = mount(<RecipeGrid recipes={[]} onSelectRecipe={() => {}} emptyMessage="Nothing here" />);
   expect(view.container.textContent).toBe('Nothing here');
 });
+
+test('shows the average rating and how many people rated, only when rated', () => {
+  const rated = [
+    { id: 1, title: 'Rated', category_name: 'Soup', image_path: null, rating_avg: 4.67, rating_count: 3 },
+    { id: 2, title: 'Once', category_name: 'Soup', image_path: null, rating_avg: 5, rating_count: 1 },
+    { id: 3, title: 'Unrated', category_name: 'Soup', image_path: null, rating_avg: null, rating_count: 0 },
+  ];
+  view = mount(<RecipeGrid recipes={rated} onSelectRecipe={() => {}} />);
+  const cards = view.container.querySelectorAll('.recipe-card');
+  expect(cards[0].querySelector('.recipe-card-rating').textContent).toBe('★ 4.7 (3)');
+  expect(cards[0].querySelector('.recipe-card-rating').getAttribute('aria-label')).toBe('Average rating 4.7 out of 5 from 3 ratings');
+  expect(cards[1].querySelector('.recipe-card-rating').getAttribute('aria-label')).toBe('Average rating 5.0 out of 5 from 1 rating');
+  expect(cards[2].querySelector('.recipe-card-rating')).toBeNull();
+});

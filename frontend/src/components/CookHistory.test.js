@@ -11,7 +11,7 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-const entry = (id, over = {}) => ({ id, cooked_on: '2026-10-0' + id, review: `review ${id}`, cooked_by: null, ...over });
+const entry = (id, over = {}) => ({ id, cooked_on: '2026-10-0' + id, review: `review ${id}`, cooked_by: null, can_delete: true, ...over });
 
 test('renders nothing when the recipe has never been cooked', async () => {
   axios.get.mockResolvedValue({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
@@ -78,4 +78,28 @@ test('declining the confirm deletes nothing', async () => {
   await flush();
   expect(axios.delete).not.toHaveBeenCalled();
   window.confirm.mockRestore();
+});
+
+test('only entries you may delete show a delete button', async () => {
+  axios.get.mockResolvedValue({
+    data: { entries: [entry(1, { cooked_by: 'alice' }), entry(2, { cooked_by: 'bob', can_delete: false })], total: 2, page: 1, limit: 5, pages: 1 },
+  });
+  view = mount(<CookHistory recipeId={3} />);
+  await flush();
+  const items = view.container.querySelectorAll('.cook-history-item');
+  expect(items[0].querySelector('.cook-history-delete')).not.toBeNull();
+  expect(items[1].querySelector('.cook-history-delete')).toBeNull();
+  expect(items[1].textContent).toContain('bob');
+});
+
+test('a failed delete shows why and keeps the entry', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1)], total: 1, page: 1, limit: 5, pages: 1 } });
+  axios.delete.mockRejectedValue({ response: { status: 403, data: { error: 'You can only delete your own entries' } } });
+  window.confirm = jest.fn(() => true);
+  view = mount(<CookHistory recipeId={3} />);
+  await flush();
+  click(view.container.querySelector('.cook-history-delete'));
+  await flush();
+  expect(view.container.querySelector('[class*="error-message"]').textContent).toBe("Couldn't delete entry: You can only delete your own entries");
+  expect(view.container.querySelectorAll('.cook-history-item')).toHaveLength(1);
 });

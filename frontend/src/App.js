@@ -217,26 +217,20 @@ function App() {
     }
   };
 
+  // Saves your own rating, then shows the new average (which includes everyone's).
   const handleRateRecipe = async (recipeId, rating) => {
     try {
-      await axios.put(`/api/recipes/${recipeId}/rating`, { rating });
-      setSelectedRecipe((prev) => (prev && prev.id === recipeId ? { ...prev, rating: rating || null } : prev));
-      setRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, rating: rating || null } : r)));
+      const res = await axios.put(`/api/recipes/${recipeId}/rating`, { rating });
+      const { my_rating, rating_avg, rating_count } = res.data;
+      const apply = (r) => (r.id === recipeId ? { ...r, my_rating, rating_avg, rating_count } : r);
+      setSelectedRecipe((prev) => (prev ? apply(prev) : prev));
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
       setError(null);
     } catch (err) {
       setError(describeError(err, "Couldn't save rating"));
       console.error(err);
     }
-  };
-
-  // Throws on failure so the note editor can show the reason and keep the text.
-  // Returns the saved (trimmed, or null if cleared) notes.
-  const handleSaveNotes = async (recipeId, notes) => {
-    const res = await axios.put(`/api/recipes/${recipeId}/notes`, { notes });
-    const saved = res.data.notes;
-    setSelectedRecipe((prev) => (prev && prev.id === recipeId ? { ...prev, notes: saved } : prev));
-    setRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, notes: saved } : r)));
-    return saved;
   };
 
   const handleDeleteRecipe = async (recipeId) => {
@@ -432,7 +426,6 @@ function App() {
                 categories={categories}
                 onUpdate={handleUpdateRecipe}
                 onRate={handleRateRecipe}
-                onSaveNotes={handleSaveNotes}
                 onDelete={handleDeleteRecipe}
                 onCooksChanged={loadRecipes}
               />
