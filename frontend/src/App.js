@@ -8,6 +8,7 @@ import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
+import ChangePassword from './components/ChangePassword';
 import { describeError } from './utils/errors';
 
 const RECENT_COUNT = 10;
@@ -24,7 +25,7 @@ function isRecentlyAdded(recipe) {
 }
 
 function App() {
-  const { logout } = useContext(AuthContext);
+  const { user, logout } = useContext(AuthContext);
   const [recipes, setRecipes] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedRecipe, setSelectedRecipe] = useState(null);
@@ -37,6 +38,9 @@ function App() {
   const [searchKey, setSearchKey] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef(null);
+  const [panel, setPanel] = useState(null); // null | 'password'
 
   // Fetch all recipes on mount
   useEffect(() => {
@@ -44,15 +48,16 @@ function App() {
     loadCategories();
   }, []);
 
-  // Close the gear menu on any click outside it
+  // Close the gear and account menus on any click outside them
   useEffect(() => {
-    if (!menuOpen) return undefined;
+    if (!menuOpen && !accountOpen) return undefined;
     const close = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+      if (menuOpen && menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+      if (accountOpen && accountRef.current && !accountRef.current.contains(e.target)) setAccountOpen(false);
     };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
-  }, [menuOpen]);
+  }, [menuOpen, accountOpen]);
 
   const loadRecipes = async () => {
     try {
@@ -95,6 +100,7 @@ function App() {
         params: { q: query }
       });
       setSearchResults(response.data);
+      setPanel(null);
       setSelectedRecipe(null);
       setShowForm(false);
       setShowImport(false);
@@ -112,6 +118,7 @@ function App() {
   };
 
   const handleSelectRecipe = (recipe) => {
+    setPanel(null);
     setSelectedRecipe(recipe);
     setShowForm(false);
     setShowImport(false);
@@ -247,8 +254,17 @@ function App() {
 
   // Switch the main pane to a browse view (recent / category / new & uncooked)
   // and drop anything else that was covering it.
+  const openPanel = (name) => {
+    setAccountOpen(false);
+    setSelectedRecipe(null);
+    setShowForm(false);
+    setShowImport(false);
+    setPanel(name);
+  };
+
   const goToView = (nextView) => {
     setView(nextView);
+    setPanel(null);
     setSelectedRecipe(null);
     setShowForm(false);
     setShowImport(false);
@@ -258,6 +274,7 @@ function App() {
 
   const openForm = (which) => {
     setMenuOpen(false);
+    setPanel(null);
     setSelectedRecipe(null);
     setShowForm(which === 'add');
     setShowImport(which === 'import');
@@ -295,7 +312,7 @@ function App() {
     };
   }
 
-  const browsing = !showForm && !showImport && !selectedRecipe;
+  const browsing = !showForm && !showImport && !selectedRecipe && !panel;
   const activeView = searchResults === null && browsing ? view : null;
 
   return (
@@ -329,7 +346,25 @@ function App() {
             <div className="header-menu-popup" role="menu">
               <button type="button" role="menuitem" onClick={() => openForm('add')}>+ Add Recipe</button>
               <button type="button" role="menuitem" onClick={() => openForm('import')}>⬇ Import Recipe</button>
-              {logout && <button type="button" role="menuitem" onClick={logout}>Log out</button>}
+            </div>
+          )}
+        </div>
+
+        <div className="header-menu account-menu" ref={accountRef}>
+          <button
+            type="button"
+            className="user-button"
+            aria-label={`Account menu for ${user?.username}`}
+            aria-haspopup="menu"
+            aria-expanded={accountOpen}
+            onClick={() => setAccountOpen((open) => !open)}
+          >
+            <span aria-hidden="true">👤</span> <span className="user-button-name">{user?.username}</span>
+          </button>
+          {accountOpen && (
+            <div className="header-menu-popup" role="menu">
+              <button type="button" role="menuitem" onClick={() => openPanel('password')}>Change password</button>
+              <button type="button" role="menuitem" onClick={logout}>Log out</button>
             </div>
           )}
         </div>
@@ -365,7 +400,9 @@ function App() {
           {error && <div className="error-message">{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 
-          {showImport ? (
+          {panel === 'password' ? (
+            <ChangePassword onDone={() => setPanel(null)} />
+          ) : showImport ? (
             <ImportRecipe
               categories={categories}
               onSubmit={handleImportedRecipe}

@@ -1,43 +1,53 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import LoginForm from './auth/LoginForm';
+import ForgotPassword from './auth/ForgotPassword';
+import AcceptInvite from './auth/AcceptInvite';
+import ResetPassword from './auth/ResetPassword';
 
-// Exposes logout to the rest of the app; null when the server has no password set.
-export const AuthContext = React.createContext({ logout: null });
+// What the rest of the app can read: who is signed in, and how to sign out.
+export const AuthContext = React.createContext({ user: null, logout: null });
 
-// Wraps the app. If the server requires a password, shows a login screen until
-// the visitor signs in; if not (e.g. local dev), renders the app straight away.
+// Pages reached from emailed links are plain URLs handled here (no router library).
+function readSpecialPage() {
+  const { pathname, search } = window.location;
+  const token = new URLSearchParams(search).get('token') || '';
+  if (pathname === '/accept-invite') return { kind: 'invite', token };
+  if (pathname === '/reset-password') return { kind: 'reset', token };
+  return null;
+}
+
+// Wraps the app. Nothing inside renders until someone is signed in.
 function AuthGate({ children }) {
-  const [phase, setPhase] = useState('checking'); // checking | login | open
-  const [authRequired, setAuthRequired] = useState(false);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [phase, setPhase] = useState('checking'); // checking | ready | unreachable
+  const [user, setUser] = useState(null);
+  const [special, setSpecial] = useState(readSpecialPage);
+  const [screen, setScreen] = useState('login'); // login | forgot
+  const [notice, setNotice] = useState(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const check = useCallback(() => {
+    setPhase('checking');
     axios
-      .get('/api/session')
+      .get('/api/auth/me')
       .then(({ data }) => {
-        if (cancelled) return;
-        setAuthRequired(Boolean(data.authRequired));
-        setPhase(data.authRequired && !data.authenticated ? 'login' : 'open');
+        setUser(data.user);
+        setPhase('ready');
       })
-      // If the check itself fails, let the app load and report its own errors.
-      .catch(() => !cancelled && setPhase('open'));
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => setPhase('unreachable'));
   }, []);
 
-  // A 401 from anywhere (e.g. an expired session) sends the visitor back to login.
+  useEffect(() => { check(); }, [check]);
+
+  // A 401 from anywhere else (an expired or revoked session) returns to sign-in.
   useEffect(() => {
     if (!axios.interceptors) return undefined;
     const id = axios.interceptors.response.use(
       (response) => response,
       (err) => {
-        if (err.response?.status === 401 && err.config?.url !== '/api/login') {
-          setAuthRequired(true);
-          setPhase('login');
+        const url = err.config?.url || '';
+        if (err.response?.status === 401 && !url.startsWith('/api/auth/')) {
+          setUser(null);
+          setScreen('login');
         }
         return Promise.reject(err);
       }
@@ -45,61 +55,65 @@ function AuthGate({ children }) {
     return () => axios.interceptors.response.eject(id);
   }, []);
 
+  const leaveSpecialPage = () => {
+    window.history.replaceState(null, '', '/');
+    setSpecial(null);
+  };
+
   const logout = useCallback(async () => {
     try {
-      await axios.post('/api/logout');
+      await axios.post('/api/auth/logout');
     } finally {
-      setPassword('');
-      setPhase('login');
+      setUser(null);
+      setScreen('login');
+      setNotice(null);
     }
   }, []);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    if (!password || submitting) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await axios.post('/api/login', { password });
-      setPassword('');
-      setPhase('open');
-    } catch (err) {
-      setError(err.response?.data?.error || "Couldn't reach the server. Try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   if (phase === 'checking') return null;
 
-  if (phase === 'login') {
+  if (phase === 'unreachable') {
     return (
       <div className="login-screen">
-        <form className="login-card" onSubmit={handleLogin}>
+        <div className="login-card">
           <h1>Eat Me</h1>
-          <label htmlFor="login-password">Password</label>
-          <input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {error && <p className="login-error" role="alert">{error}</p>}
-          <button type="submit" disabled={submitting || !password}>
-            {submitting ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
+          <p role="alert">Couldn't reach the server. Check your connection and try again.</p>
+          <button type="button" onClick={check}>Try again</button>
+        </div>
       </div>
     );
   }
 
-  return (
-    <AuthContext.Provider value={{ logout: authRequired ? logout : null }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  if (special?.kind === 'invite') {
+    return (
+      <AcceptInvite
+        token={special.token}
+        onAccepted={(newUser) => { setUser(newUser); leaveSpecialPage(); }}
+        onCancel={leaveSpecialPage}
+      />
+    );
+  }
+
+  if (special?.kind === 'reset') {
+    return (
+      <ResetPassword
+        token={special.token}
+        onDone={(message, requestNew) => {
+          setUser(null);
+          setNotice(message || null);
+          setScreen(requestNew ? 'forgot' : 'login');
+          leaveSpecialPage();
+        }}
+      />
+    );
+  }
+
+  if (!user) {
+    if (screen === 'forgot') return <ForgotPassword onBack={() => setScreen('login')} />;
+    return <LoginForm notice={notice} onSignedIn={(u) => { setNotice(null); setUser(u); }} onForgot={() => setScreen('forgot')} />;
+  }
+
+  return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>;
 }
 
 export default AuthGate;

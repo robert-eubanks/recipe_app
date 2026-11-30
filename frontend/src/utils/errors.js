@@ -22,3 +22,12 @@ export function describeError(err, action) {
   }
   return `${action}: ${reason}`;
 }
+
+// For forms where the server's message is already written for the user
+// ("Incorrect email/username or password"), so no "Couldn't X:" prefix is wanted.
+export function serverMessage(err, fallback = 'Something went wrong. Please try again.') {
+  const data = err?.response?.data;
+  if (typeof data?.error === 'string' && data.error) return data.error;
+  if (!err?.response) return "Couldn't reach the server. Check your connection and try again.";
+  return fallback;
+}
