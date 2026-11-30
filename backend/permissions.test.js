@@ -1,0 +1,311 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const { startServer, createClient } = require('./test-helpers/server');
+
+const PASSWORD = 'correct horse battery staple';
+const PHOTO = path.join(__dirname, 'test-fixtures', 'sample.jpg');
+const recipeBody = (title, extra = {}) => ({ title, ingredients: [{ text: 'salt' }], instructions: [{ text: 'stir' }], ...extra });
+
+let server;
+let admin; let alice; let bob;
+
+async function signUp(email, username, role) {
+  const created = await admin.post('/api/admin/users', { email, role });
+  assert.strictEqual(created.status, 201, JSON.stringify(created.body));
+  const client = createClient(server.base);
+  const res = await client.post('/api/auth/accept-invite', { token: server.tokenFor(email), username, password: PASSWORD });
+  assert.strictEqual(res.status, 201, JSON.stringify(res.body));
+  return client;
+}
+const addRecipe = async (client, title, extra) => (await client.post('/api/recipes', recipeBody(title, extra))).body.id;
+const getRecipe = async (client, id) => (await client.get(`/api/recipes/${id}`)).body;
+
+test.before(async () => {
+  server = await startServer({ env: { ADMIN_EMAIL: 'boss@example.com' } });
+  admin = createClient(server.base);
+  await admin.post('/api/auth/accept-invite', { token: server.tokenFor('boss@example.com'), username: 'boss', password: PASSWORD });
+  alice = await signUp('alice@example.com', 'alice');
+  bob = await signUp('bob@example.com', 'bob');
+});
+test.after(() => server.close());
+
+// ---- viewing and adding ----
+
+test('everyone can see everyone\'s recipes, with who added each', async () => {
+  const id = await addRecipe(alice, 'Alice soup');
+  for (const who of [alice, bob, admin]) {
+    const list = (await who.get('/api/recipes')).body;
+    const found = list.find((r) => r.id === id);
+    assert.ok(found, 'visible to everyone');
+    assert.strictEqual(found.owner_username, 'alice');
+  }
+  assert.strictEqual((await getRecipe(bob, id)).title, 'Alice soup');
+});
+
+test('a new recipe belongs to whoever added it, and the legacy rating/notes columns are not exposed', async () => {
+  const id = await addRecipe(bob, 'Bob bread');
+  const [row] = await server.sql('SELECT owner_id FROM recipes WHERE id = ?', [id]);
+  const [bobRow] = await server.sql("SELECT id FROM users WHERE username = 'bob'");
+  assert.strictEqual(row.owner_id, bobRow.id);
+  const recipe = await getRecipe(bob, id);
+  assert.ok(!('rating' in recipe) && !('notes' in recipe));
+  const listed = (await bob.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.ok(!('rating' in listed) && !('notes' in listed));
+});
+
+test('can_edit tells each viewer whether the recipe is theirs to change', async () => {
+  const id = await addRecipe(alice, 'Alice stew');
+  assert.strictEqual((await getRecipe(alice, id)).can_edit, true);
+  assert.strictEqual((await getRecipe(bob, id)).can_edit, false);
+  assert.strictEqual((await getRecipe(admin, id)).can_edit, true);
+  const inList = async (who) => (await who.get('/api/recipes')).body.find((r) => r.id === id).can_edit;
+  assert.deepStrictEqual([await inList(alice), await inList(bob), await inList(admin)], [true, false, true]);
+});
+
+// ---- editing and deleting ----
+
+test('you can edit and delete your own recipe', async () => {
+  const id = await addRecipe(alice, 'Alice original');
+  assert.strictEqual((await alice.put(`/api/recipes/${id}`, recipeBody('Alice renamed'))).status, 200);
+  assert.strictEqual((await getRecipe(alice, id)).title, 'Alice renamed');
+  assert.strictEqual((await alice.delete(`/api/recipes/${id}`)).status, 200);
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).status, 404);
+});
+
+test('you cannot edit, delete or change the photo of someone else\'s recipe', async () => {
+  const id = await addRecipe(alice, 'Alice protected', { ingredients: [{ text: 'original salt' }] });
+  const put = await bob.put(`/api/recipes/${id}`, recipeBody('Hijacked'));
+  assert.strictEqual(put.status, 403);
+  assert.match(put.body.error, /only change recipes you added/);
+  assert.strictEqual((await bob.delete(`/api/recipes/${id}`)).status, 403);
+  assert.strictEqual((await bob.upload(`/api/recipes/${id}/photo`, 'photo', PHOTO, 'image/jpeg')).status, 403);
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/photo-from-url`, { url: 'https://example.com/a.jpg' })).status, 403);
+
+  const after = await getRecipe(alice, id);
+  assert.strictEqual(after.title, 'Alice protected');
+  assert.strictEqual(after.ingredients[0].text, 'original salt');
+  assert.strictEqual(after.image_path, null);
+});
+
+test('an admin can edit and delete anyone\'s recipe, and the owner is unchanged', async () => {
+  const id = await addRecipe(bob, 'Bob original');
+  assert.strictEqual((await admin.put(`/api/recipes/${id}`, recipeBody('Fixed by admin'))).status, 200);
+  const edited = await getRecipe(bob, id);
+  assert.strictEqual(edited.title, 'Fixed by admin');
+  assert.strictEqual(edited.owner_username, 'bob');
+  assert.strictEqual((await admin.upload(`/api/recipes/${id}/photo`, 'photo', PHOTO, 'image/jpeg')).status, 200);
+  assert.strictEqual((await admin.delete(`/api/recipes/${id}`)).status, 200);
+});
+
+test('owners can change their own photo', async () => {
+  const id = await addRecipe(alice, 'Alice with photo');
+  assert.strictEqual((await alice.upload(`/api/recipes/${id}/photo`, 'photo', PHOTO, 'image/jpeg')).status, 200);
+  assert.match((await getRecipe(alice, id)).image_path, /^\/uploads\//);
+});
+
+test('unknown recipes are 404, not 403', async () => {
+  assert.strictEqual((await bob.put('/api/recipes/99999', recipeBody('x'))).status, 404);
+  assert.strictEqual((await bob.delete('/api/recipes/99999')).status, 404);
+});
+
+test('recipes from before accounts with no owner can only be changed by admins', async () => {
+  await server.sql("INSERT INTO recipes (title) VALUES ('Orphan recipe')");
+  const [{ id }] = await server.sql("SELECT id FROM recipes WHERE title = 'Orphan recipe'");
+  assert.strictEqual((await bob.put(`/api/recipes/${id}`, recipeBody('Mine now'))).status, 403);
+  assert.strictEqual((await bob.delete(`/api/recipes/${id}`)).status, 403);
+  assert.strictEqual((await getRecipe(bob, id)).can_edit, false);
+  assert.strictEqual((await admin.put(`/api/recipes/${id}`, recipeBody('Orphan renamed'))).status, 200);
+});
+
+test('a demoted admin loses the power to edit others\' recipes immediately', async () => {
+  const carol = await signUp('carol@example.com', 'carol', 'admin');
+  const id = await addRecipe(alice, 'Alice for carol');
+  assert.strictEqual((await carol.put(`/api/recipes/${id}`, recipeBody('Carol edit'))).status, 200);
+  const [{ id: carolId }] = await server.sql("SELECT id FROM users WHERE username = 'carol'");
+  await admin.patch(`/api/admin/users/${carolId}`, { role: 'user' });
+  assert.strictEqual((await carol.put(`/api/recipes/${id}`, recipeBody('Carol again'))).status, 403);
+});
+
+test('any signed-in user can add a category', async () => {
+  const res = await bob.post('/api/categories', { name: 'Bob\'s Category' });
+  assert.strictEqual(res.status, 201);
+});
+
+// ---- ratings: one per person, shown as an average ----
+
+test('each person has one rating per recipe; everyone sees the average', async () => {
+  const id = await addRecipe(alice, 'Rated dish');
+  assert.deepStrictEqual(await getRecipe(bob, id).then((r) => [r.rating_avg, r.rating_count, r.my_rating]), [null, 0, null]);
+
+  const a = await alice.put(`/api/recipes/${id}/rating`, { rating: 4 });
+  assert.deepStrictEqual(a.body, { my_rating: 4, rating_avg: 4, rating_count: 1 });
+  const b = await bob.put(`/api/recipes/${id}/rating`, { rating: 1 });
+  assert.deepStrictEqual(b.body, { my_rating: 1, rating_avg: 2.5, rating_count: 2 });
+
+  const asAlice = await getRecipe(alice, id);
+  const asBob = await getRecipe(bob, id);
+  assert.deepStrictEqual([asAlice.rating_avg, asAlice.rating_count, asAlice.my_rating], [2.5, 2, 4]);
+  assert.deepStrictEqual([asBob.rating_avg, asBob.rating_count, asBob.my_rating], [2.5, 2, 1]);
+  const listed = (await bob.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.deepStrictEqual([listed.rating_avg, listed.rating_count, listed.my_rating], [2.5, 2, 1]);
+});
+
+test('re-rating replaces your rating instead of adding another', async () => {
+  const id = await addRecipe(alice, 'Re-rated dish');
+  await alice.put(`/api/recipes/${id}/rating`, { rating: 2 });
+  await bob.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  const again = await alice.put(`/api/recipes/${id}/rating`, { rating: 4 });
+  assert.deepStrictEqual(again.body, { my_rating: 4, rating_avg: 4.5, rating_count: 2 });
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM ratings WHERE recipe_id = ?', [id]))[0].n, 2);
+});
+
+test('rating 0 removes just your rating', async () => {
+  const id = await addRecipe(alice, 'Un-rated dish');
+  await alice.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  await bob.put(`/api/recipes/${id}/rating`, { rating: 3 });
+  const cleared = await alice.put(`/api/recipes/${id}/rating`, { rating: 0 });
+  assert.deepStrictEqual(cleared.body, { my_rating: null, rating_avg: 3, rating_count: 1 });
+});
+
+test('the average rounds to two decimals', async () => {
+  const id = await addRecipe(alice, 'Thirds dish');
+  await alice.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  await bob.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  const res = await admin.put(`/api/recipes/${id}/rating`, { rating: 4 });
+  assert.strictEqual(res.body.rating_avg, 4.67);
+});
+
+test('invalid ratings and unknown recipes are rejected', async () => {
+  const id = await addRecipe(alice, 'Strict dish');
+  for (const rating of [6, -1, 'abc', 2.5, '4abc', {}, [3]]) {
+    const res = await bob.put(`/api/recipes/${id}/rating`, { rating });
+    assert.strictEqual(res.status, 400, `rating ${JSON.stringify(rating)}`);
+  }
+  assert.strictEqual((await bob.put(`/api/recipes/${id}/rating`, { rating: '4' })).body.my_rating, 4, 'a numeric string is fine');
+  assert.strictEqual((await bob.put('/api/recipes/99999/rating', { rating: 3 })).status, 404);
+  assert.strictEqual((await createClient(server.base).put(`/api/recipes/${id}/rating`, { rating: 3 })).status, 401);
+});
+
+test('you can rate your own recipe, and editing a recipe never disturbs ratings', async () => {
+  const id = await addRecipe(alice, 'Self rated');
+  await alice.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  await bob.put(`/api/recipes/${id}/rating`, { rating: 3 });
+  await alice.put(`/api/recipes/${id}`, { ...recipeBody('Self rated v2'), rating: 1 });
+  const recipe = await getRecipe(alice, id);
+  assert.deepStrictEqual([recipe.rating_avg, recipe.rating_count, recipe.my_rating], [4, 2, 5]);
+});
+
+test('a rating and notes entered while adding a recipe become the author\'s own', async () => {
+  const id = await addRecipe(alice, 'Rated at creation', { rating: 4, notes: '  Double the garlic  ' });
+  const recipe = await getRecipe(alice, id);
+  assert.deepStrictEqual([recipe.rating_avg, recipe.rating_count, recipe.my_rating], [4, 1, 4]);
+  const comments = (await alice.get(`/api/recipes/${id}/comments`)).body;
+  assert.deepStrictEqual(comments.map((c) => [c.username, c.body]), [['alice', 'Double the garlic']]);
+  assert.strictEqual((await alice.post('/api/recipes', recipeBody('Bad rating', { rating: 9 }))).status, 400);
+});
+
+test('deleting a recipe removes its ratings and comments', async () => {
+  const id = await addRecipe(alice, 'Short lived');
+  await bob.put(`/api/recipes/${id}/rating`, { rating: 5 });
+  await bob.post(`/api/recipes/${id}/comments`, { body: 'nice' });
+  await alice.delete(`/api/recipes/${id}`);
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM ratings WHERE recipe_id = ?', [id]))[0].n, 0);
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM comments WHERE recipe_id = ?', [id]))[0].n, 0);
+});
+
+// ---- comments: cumulative ----
+
+test('comments accumulate from different people, oldest first, with their authors', async () => {
+  const id = await addRecipe(alice, 'Discussed dish');
+  await alice.post(`/api/recipes/${id}/comments`, { body: 'First thoughts' });
+  await bob.post(`/api/recipes/${id}/comments`, { body: 'Needs more salt' });
+  await admin.post(`/api/recipes/${id}/comments`, { body: 'Agreed' });
+  const list = (await bob.get(`/api/recipes/${id}/comments`)).body;
+  assert.deepStrictEqual(list.map((c) => [c.username, c.body]), [['alice', 'First thoughts'], ['bob', 'Needs more salt'], ['boss', 'Agreed']]);
+  assert.strictEqual((await getRecipe(bob, id)).comment_count, 3);
+});
+
+test('comments are trimmed, and empty or oversized ones are refused', async () => {
+  const id = await addRecipe(alice, 'Strict comments');
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/comments`, { body: '   ' })).status, 400);
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/comments`, {})).status, 400);
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/comments`, { body: { a: 1 } })).status, 400);
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/comments`, { body: 'x'.repeat(5001) })).status, 400);
+  const ok = await bob.post(`/api/recipes/${id}/comments`, { body: '  tidy  ' });
+  assert.strictEqual(ok.status, 201);
+  assert.strictEqual(ok.body.body, 'tidy');
+  assert.strictEqual((await bob.post('/api/recipes/99999/comments', { body: 'hi' })).status, 404);
+});
+
+test('you can edit only your own comment, and it is marked edited', async () => {
+  const id = await addRecipe(alice, 'Editable comments');
+  const c = (await bob.post(`/api/recipes/${id}/comments`, { body: 'Original' })).body;
+  assert.strictEqual(c.edited, false);
+  assert.strictEqual((await alice.put(`/api/comments/${c.id}`, { body: 'Alice rewrites Bob' })).status, 403);
+  assert.strictEqual((await admin.put(`/api/comments/${c.id}`, { body: 'Admin rewrites Bob' })).status, 403, 'even admins cannot reword someone else');
+  const edited = await bob.put(`/api/comments/${c.id}`, { body: 'Reworded' });
+  assert.strictEqual(edited.status, 200);
+  assert.strictEqual(edited.body.body, 'Reworded');
+  assert.strictEqual(edited.body.edited, true);
+  assert.strictEqual((await bob.put(`/api/comments/${c.id}`, { body: '  ' })).status, 400);
+  assert.strictEqual((await bob.put('/api/comments/99999', { body: 'x' })).status, 404);
+});
+
+test('you can delete your own comment; admins can delete any; others cannot', async () => {
+  const id = await addRecipe(alice, 'Deletable comments');
+  const mine = (await bob.post(`/api/recipes/${id}/comments`, { body: 'mine' })).body;
+  const other = (await bob.post(`/api/recipes/${id}/comments`, { body: 'other' })).body;
+  assert.strictEqual((await alice.delete(`/api/comments/${mine.id}`)).status, 403, 'recipe owner cannot delete others\' comments');
+  assert.strictEqual((await bob.delete(`/api/comments/${mine.id}`)).status, 200);
+  assert.strictEqual((await admin.delete(`/api/comments/${other.id}`)).status, 200);
+  assert.strictEqual((await bob.delete(`/api/comments/${other.id}`)).status, 404);
+  assert.deepStrictEqual((await alice.get(`/api/recipes/${id}/comments`)).body, []);
+});
+
+test('can_edit and can_delete are computed for each viewer', async () => {
+  const id = await addRecipe(alice, 'Flags');
+  await bob.post(`/api/recipes/${id}/comments`, { body: 'bob says' });
+  const flags = async (who) => { const [c] = (await who.get(`/api/recipes/${id}/comments`)).body; return [c.can_edit, c.can_delete]; };
+  assert.deepStrictEqual(await flags(bob), [true, true]);
+  assert.deepStrictEqual(await flags(alice), [false, false]);
+  assert.deepStrictEqual(await flags(admin), [false, true]);
+});
+
+test('search finds recipes by what people wrote in comments', async () => {
+  const id = await addRecipe(alice, 'Plain title');
+  await bob.post(`/api/recipes/${id}/comments`, { body: 'Tastes amazing with saffron' });
+  const hits = (await alice.get('/api/search?q=saffron')).body;
+  assert.ok(hits.some((r) => r.id === id));
+  assert.ok(hits.every((r) => !('notes' in r) && 'rating_avg' in r && 'my_rating' in r));
+});
+
+// ---- cook log ----
+
+test('a cook entry is attributed to who logged it; you can delete your own, admins any', async () => {
+  const id = await addRecipe(alice, 'Cooked dish');
+  const mine = await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-01', review: 'good' });
+  assert.strictEqual(mine.status, 201);
+  const theirs = await alice.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-02', cooked_by: 'The whole family' });
+
+  const asBob = (await bob.get(`/api/recipes/${id}/cooks`)).body.entries;
+  const bobsEntry = asBob.find((e) => e.id === mine.body.id);
+  const alicesEntry = asBob.find((e) => e.id === theirs.body.id);
+  assert.strictEqual(bobsEntry.cooked_by, 'bob', 'defaults to the signed-in username');
+  assert.strictEqual(alicesEntry.cooked_by, 'The whole family', 'a typed name is kept');
+  assert.deepStrictEqual([bobsEntry.can_delete, alicesEntry.can_delete], [true, false]);
+
+  assert.strictEqual((await bob.delete(`/api/cooks/${alicesEntry.id}`)).status, 403);
+  assert.strictEqual((await alice.delete(`/api/cooks/${bobsEntry.id}`)).status, 403);
+  assert.strictEqual((await admin.delete(`/api/cooks/${alicesEntry.id}`)).status, 200);
+  assert.strictEqual((await bob.delete(`/api/cooks/${bobsEntry.id}`)).status, 200);
+  assert.strictEqual((await bob.delete(`/api/cooks/${bobsEntry.id}`)).status, 404);
+});
+
+test('cook entries from before accounts can only be removed by an admin', async () => {
+  const id = await addRecipe(alice, 'Old cooks');
+  await server.sql("INSERT INTO cook_log (recipe_id, cooked_on, review) VALUES (?, '2020-01-01', 'old')", [id]);
+  const [{ id: entryId }] = await server.sql('SELECT id FROM cook_log WHERE recipe_id = ?', [id]);
+  assert.strictEqual((await alice.delete(`/api/cooks/${entryId}`)).status, 403);
+  assert.strictEqual((await admin.delete(`/api/cooks/${entryId}`)).status, 200);
+});

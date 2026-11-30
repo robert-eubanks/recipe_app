@@ -70,11 +70,54 @@ async function applyRecipePhoto(recipeId, image_path, imageCredit) {
 
 function validateRating(rating) {
   if (rating === undefined || rating === null || rating === '' || rating === 0 || rating === '0') return { value: null, error: null };
-  const r = parseInt(rating, 10);
+  // Whole numbers only: 4 or "4", but not 2.5 or "4abc" (parseInt would quietly truncate those).
+  const r = typeof rating === 'string' && /^\d+$/.test(rating.trim()) ? Number(rating) : rating;
   if (!Number.isInteger(r) || r < 1 || r > 5) {
-    return { value: null, error: 'rating must be an integer 1-5' };
+    return { value: null, error: 'rating must be a whole number from 1 to 5' };
   }
   return { value: r, error: null };
+}
+
+// ---- Who can do what ----
+// Everyone signed in can view every recipe, add recipes, rate and comment.
+// You can change or delete a recipe only if you added it; admins can change any.
+// Recipes from before accounts that nobody has adopted are admin-only.
+const isAdmin = (user) => user.role === 'admin';
+const canModifyRecipe = (user, recipe) => isAdmin(user) || (recipe.owner_id != null && recipe.owner_id === user.id);
+
+// Resolves the recipe and checks the signed-in user may modify it. Runs before
+// uploads are parsed, so a rejected request never reads the file.
+async function requireRecipeEditor(req, res, next) {
+  try {
+    const recipe = await db.get('SELECT id, owner_id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    if (!canModifyRecipe(req.user, recipe)) {
+      return res.status(403).json({ error: 'You can only change recipes you added. Ask an administrator if this one needs fixing.' });
+    }
+    req.recipe = recipe;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Per-recipe extras shared by the list, detail and search queries: who added it,
+// the average rating across everyone, this user's own rating, and comment count.
+const OWNER_JOIN = 'LEFT JOIN users ou ON ou.id = r.owner_id';
+const recipeExtrasSql = (userId) => `
+  ou.username AS owner_username,
+  (SELECT ROUND(AVG(value), 2) FROM ratings WHERE recipe_id = r.id) AS rating_avg,
+  (SELECT COUNT(*) FROM ratings WHERE recipe_id = r.id) AS rating_count,
+  (SELECT value FROM ratings WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS my_rating,
+  (SELECT COUNT(*) FROM comments WHERE recipe_id = r.id) AS comment_count`;
+
+// The old single rating/notes columns are replaced by per-person ratings and
+// comments, so they are not exposed any more.
+function shapeRecipe(recipe, user) {
+  delete recipe.rating;
+  delete recipe.notes;
+  recipe.can_edit = canModifyRecipe(user, recipe);
+  return recipe;
 }
 
 // Shared by the ingredients/instructions insert loops in both create and
@@ -165,9 +208,11 @@ app.get('/api/recipes', async (req, res) => {
   try {
     const recipes = await db.all(`
       SELECT r.*, c.name as category_name,
-        (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count
+        (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
+        ${recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
+      ${OWNER_JOIN}
       ORDER BY r.title
     `);
 
@@ -182,6 +227,7 @@ app.get('/api/recipes', async (req, res) => {
         [recipe.id]
       );
       recipe.tags = await getRecipeTags(recipe.id);
+      shapeRecipe(recipe, req.user);
     }
 
     res.json(recipes);
@@ -194,7 +240,8 @@ app.get('/api/recipes', async (req, res) => {
 app.get('/api/recipes/:id', async (req, res) => {
   try {
     const recipe = await db.get(
-      'SELECT r.*, c.name as category_name FROM recipes r LEFT JOIN categories c ON r.category_id = c.id WHERE r.id = ?',
+      `SELECT r.*, c.name as category_name, ${recipeExtrasSql(req.user.id)}
+       FROM recipes r LEFT JOIN categories c ON r.category_id = c.id ${OWNER_JOIN} WHERE r.id = ?`,
       [req.params.id]
     );
 
@@ -212,7 +259,7 @@ app.get('/api/recipes/:id', async (req, res) => {
     );
     recipe.tags = await getRecipeTags(recipe.id);
 
-    res.json(recipe);
+    res.json(shapeRecipe(recipe, req.user));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -230,24 +277,36 @@ app.post('/api/recipes', async (req, res) => {
 
     const { value: ratingValue, error: ratingError } = validateRating(rating);
     if (ratingError) return res.status(400).json({ error: ratingError });
+    const firstComment = typeof notes === 'string' ? notes.trim() : '';
+    if (firstComment.length > MAX_COMMENT_LENGTH) {
+      return res.status(400).json({ error: `Notes must be ${MAX_COMMENT_LENGTH.toLocaleString('en-US')} characters or fewer` });
+    }
 
+    // The creator owns the recipe. A rating given while adding it is their own
+    // rating, and any notes typed become their first comment.
     const result = await db.run(
       `INSERT INTO recipes (
-         title, category_id, servings, prep_time, cook_time, total_time, notes, url, source_file,
-         subtitle, author, description, rating,
+         owner_id, title, category_id, servings, prep_time, cook_time, total_time, url, source_file,
+         subtitle, author, description,
          nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
          nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        title, category_id, servings, prep_time, cook_time, total_time, notes, url, source_file,
-        subtitle, author, description, ratingValue,
+        req.user.id, title, category_id, servings, prep_time, cook_time, total_time, url, source_file,
+        subtitle, author, description,
         nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
         nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol
       ]
     );
 
     const recipeId = result.lastID;
+    if (ratingValue) {
+      await db.run('INSERT INTO ratings (recipe_id, user_id, value) VALUES (?, ?, ?)', [recipeId, req.user.id, ratingValue]);
+    }
+    if (firstComment) {
+      await db.run('INSERT INTO comments (recipe_id, user_id, body) VALUES (?, ?, ?)', [recipeId, req.user.id, firstComment]);
+    }
 
     // Add ingredients
     if (ingredients && Array.isArray(ingredients)) {
@@ -268,18 +327,17 @@ app.post('/api/recipes', async (req, res) => {
 });
 
 // Update recipe
-app.put('/api/recipes/:id', async (req, res) => {
+app.put('/api/recipes/:id', requireRecipeEditor, async (req, res) => {
   try {
     const {
-      title, category_id, servings, prep_time, cook_time, total_time, notes, url, ingredients, instructions,
-      subtitle, author, description, rating, tags, remove_photo,
+      title, category_id, servings, prep_time, cook_time, total_time, url, ingredients, instructions,
+      subtitle, author, description, tags, remove_photo,
       nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
       nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol
     } = req.body;
 
-    const { value: ratingValue, error: ratingError } = validateRating(rating);
-    if (ratingError) return res.status(400).json({ error: ratingError });
-
+    // Ratings and notes are per-person now (see /rating and /comments), so
+    // editing a recipe never touches them.
     if (remove_photo) {
       const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [req.params.id]);
       if (existing) deleteUploadedFile(existing.image_path);
@@ -287,8 +345,8 @@ app.put('/api/recipes/:id', async (req, res) => {
 
     await db.run(
       `UPDATE recipes SET
-         title = ?, category_id = ?, servings = ?, prep_time = ?, cook_time = ?, total_time = ?, notes = ?, url = ?,
-         subtitle = ?, author = ?, description = ?, rating = ?,
+         title = ?, category_id = ?, servings = ?, prep_time = ?, cook_time = ?, total_time = ?, url = ?,
+         subtitle = ?, author = ?, description = ?,
          nutrition_calories = ?, nutrition_protein = ?, nutrition_fat = ?, nutrition_carbs = ?,
          nutrition_fiber = ?, nutrition_sugar = ?, nutrition_sodium = ?, nutrition_cholesterol = ?,
          image_path = CASE WHEN ? THEN NULL ELSE image_path END,
@@ -296,8 +354,8 @@ app.put('/api/recipes/:id', async (req, res) => {
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
-        title, category_id, servings, prep_time, cook_time, total_time, notes, url,
-        subtitle, author, description, ratingValue,
+        title, category_id, servings, prep_time, cook_time, total_time, url,
+        subtitle, author, description,
         nutrition_calories, nutrition_protein, nutrition_fat, nutrition_carbs,
         nutrition_fiber, nutrition_sugar, nutrition_sodium, nutrition_cholesterol,
         !!remove_photo, !!remove_photo,
@@ -326,40 +384,124 @@ app.put('/api/recipes/:id', async (req, res) => {
   }
 });
 
-// Set just the rating (usable outside edit mode)
+// Set, change or clear the signed-in user's own rating (0 clears it). Everyone
+// sees the average; each person has exactly one rating per recipe.
 app.put('/api/recipes/:id/rating', async (req, res) => {
   try {
-    const { value, error } = validateRating(req.body.rating);
+    const { value, error } = validateRating(req.body?.rating);
     if (error) return res.status(400).json({ error });
-    const result = await db.run('UPDATE recipes SET rating = ? WHERE id = ?', [value, req.params.id]);
-    if (!result.changes) return res.status(404).json({ error: 'Recipe not found' });
-    res.json({ rating: value });
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+
+    if (value === null) {
+      await db.run('DELETE FROM ratings WHERE recipe_id = ? AND user_id = ?', [recipe.id, req.user.id]);
+    } else {
+      await db.run(
+        `INSERT INTO ratings (recipe_id, user_id, value) VALUES (?, ?, ?)
+         ON CONFLICT (recipe_id, user_id) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+        [recipe.id, req.user.id, value]
+      );
+    }
+    const summary = await db.get(
+      'SELECT ROUND(AVG(value), 2) AS rating_avg, COUNT(*) AS rating_count FROM ratings WHERE recipe_id = ?',
+      [recipe.id]
+    );
+    res.json({ my_rating: value, ...summary });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Set or clear a recipe's notes without touching anything else (used by the
-// inline note editor in view mode; the full PUT rewrites ingredients and steps too).
-const MAX_NOTES_LENGTH = 10000;
-app.put('/api/recipes/:id/notes', async (req, res) => {
+// ==================== COMMENTS ====================
+// Notes are cumulative: anyone can add one, nobody overwrites anyone else's.
+// You can edit your own; you can delete your own, and admins can delete any.
+
+const MAX_COMMENT_LENGTH = 5000;
+
+const commentView = (row, user) => ({
+  id: row.id,
+  recipe_id: row.recipe_id,
+  user_id: row.user_id,
+  username: row.username,
+  body: row.body,
+  created_at: row.created_at,
+  updated_at: row.updated_at,
+  edited: row.updated_at !== row.created_at,
+  can_edit: row.user_id === user.id,
+  can_delete: row.user_id === user.id || isAdmin(user),
+});
+
+const COMMENT_SELECT = `SELECT c.*, u.username FROM comments c JOIN users u ON u.id = c.user_id`;
+
+function validateCommentBody(body) {
+  const text = typeof body === 'string' ? body.trim() : '';
+  if (!text) return { error: 'Write something first' };
+  if (text.length > MAX_COMMENT_LENGTH) return { error: `Comments must be ${MAX_COMMENT_LENGTH.toLocaleString('en-US')} characters or fewer` };
+  return { text };
+}
+
+app.get('/api/recipes/:id/comments', async (req, res) => {
   try {
-    if (req.body?.notes !== undefined && req.body?.notes !== null && typeof req.body.notes !== 'string') {
-      return res.status(400).json({ error: 'notes must be text' });
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    const rows = await db.all(`${COMMENT_SELECT} WHERE c.recipe_id = ? ORDER BY c.created_at, c.id`, [recipe.id]);
+    res.json(rows.map((row) => commentView(row, req.user)));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/recipes/:id/comments', async (req, res) => {
+  try {
+    const { text, error } = validateCommentBody(req.body?.body);
+    if (error) return res.status(400).json({ error });
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    const result = await db.run('INSERT INTO comments (recipe_id, user_id, body) VALUES (?, ?, ?)', [recipe.id, req.user.id, text]);
+    const row = await db.get(`${COMMENT_SELECT} WHERE c.id = ?`, [result.lastID]);
+    res.status(201).json(commentView(row, req.user));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/comments/:id', async (req, res) => {
+  try {
+    const existing = await db.get('SELECT * FROM comments WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Comment not found' });
+    // Even admins can't reword what someone else wrote; they can only remove it.
+    if (existing.user_id !== req.user.id) return res.status(403).json({ error: 'You can only edit your own comments' });
+    const { text, error } = validateCommentBody(req.body?.body);
+    if (error) return res.status(400).json({ error });
+    // Millisecond precision (created_at is whole seconds) so any edit, even
+    // seconds after posting, is flagged as edited.
+    await db.run("UPDATE comments SET body = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?", [text, existing.id]);
+    const row = await db.get(`${COMMENT_SELECT} WHERE c.id = ?`, [existing.id]);
+    res.json(commentView(row, req.user));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/comments/:id', async (req, res) => {
+  try {
+    const existing = await db.get('SELECT * FROM comments WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Comment not found' });
+    if (existing.user_id !== req.user.id && !isAdmin(req.user)) {
+      return res.status(403).json({ error: 'You can only delete your own comments' });
     }
-    const notes = (req.body?.notes || '').trim() || null;
-    if (notes && notes.length > MAX_NOTES_LENGTH) {
-      return res.status(400).json({ error: `Notes must be ${MAX_NOTES_LENGTH.toLocaleString('en-US')} characters or fewer` });
-    }
-    const result = await db.run('UPDATE recipes SET notes = ? WHERE id = ?', [notes, req.params.id]);
-    if (!result.changes) return res.status(404).json({ error: 'Recipe not found' });
-    res.json({ notes });
+    await db.run('DELETE FROM comments WHERE id = ?', [existing.id]);
+    res.json({ message: 'Comment deleted' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
 // ==================== COOK LOG ====================
+
+// You can delete your own cook-log entries; admins can delete any. Entries from
+// before accounts have no owner, so only admins can remove those.
+const canDeleteCook = (user, entry) => isAdmin(user) || (entry.user_id != null && entry.user_id === user.id);
 
 // Paginated cook history for a recipe, newest first
 app.get('/api/recipes/:id/cooks', async (req, res) => {
@@ -368,10 +510,11 @@ app.get('/api/recipes/:id/cooks', async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const { total } = await db.get('SELECT COUNT(*) AS total FROM cook_log WHERE recipe_id = ?', [req.params.id]);
     const entries = await db.all(
-      `SELECT id, recipe_id, cooked_on, review, cooked_by, created_at FROM cook_log
+      `SELECT id, recipe_id, cooked_on, review, cooked_by, user_id, created_at FROM cook_log
        WHERE recipe_id = ? ORDER BY cooked_on DESC, id DESC LIMIT ? OFFSET ?`,
       [req.params.id, limit, (page - 1) * limit]
     );
+    for (const entry of entries) entry.can_delete = canDeleteCook(req.user, entry);
     res.json({ entries, total, page, limit, pages: Math.max(Math.ceil(total / limit), 1) });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -388,8 +531,8 @@ app.post('/api/recipes/:id/cooks', async (req, res) => {
     const existing = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Recipe not found' });
     const result = await db.run(
-      'INSERT INTO cook_log (recipe_id, cooked_on, review, cooked_by) VALUES (?, ?, ?, ?)',
-      [req.params.id, cooked_on, (review || '').trim() || null, (cooked_by || '').trim() || null]
+      'INSERT INTO cook_log (recipe_id, cooked_on, review, cooked_by, user_id) VALUES (?, ?, ?, ?, ?)',
+      [req.params.id, cooked_on, (review || '').trim() || null, (cooked_by || '').trim() || req.user.username, req.user.id]
     );
     res.status(201).json({ id: result.lastID });
   } catch (error) {
@@ -399,7 +542,10 @@ app.post('/api/recipes/:id/cooks', async (req, res) => {
 
 app.delete('/api/cooks/:id', async (req, res) => {
   try {
-    await db.run('DELETE FROM cook_log WHERE id = ?', [req.params.id]);
+    const entry = await db.get('SELECT id, user_id FROM cook_log WHERE id = ?', [req.params.id]);
+    if (!entry) return res.status(404).json({ error: 'Entry not found' });
+    if (!canDeleteCook(req.user, entry)) return res.status(403).json({ error: 'You can only delete your own entries' });
+    await db.run('DELETE FROM cook_log WHERE id = ?', [entry.id]);
     res.json({ message: 'Entry deleted' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -407,7 +553,7 @@ app.delete('/api/cooks/:id', async (req, res) => {
 });
 
 // Upload/replace a recipe's photo
-app.post('/api/recipes/:id/photo', upload.single('photo'), async (req, res) => {
+app.post('/api/recipes/:id/photo', requireRecipeEditor, upload.single('photo'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No photo file provided' });
     let filename;
@@ -426,7 +572,7 @@ app.post('/api/recipes/:id/photo', upload.single('photo'), async (req, res) => {
 });
 
 // Attach a photo to a recipe by fetching it from a URL (used by imports)
-app.post('/api/recipes/:id/photo-from-url', async (req, res) => {
+app.post('/api/recipes/:id/photo-from-url', requireRecipeEditor, async (req, res) => {
   try {
     const { url, credit } = req.body;
     if (!url) return res.status(400).json({ error: 'No image URL provided' });
@@ -459,7 +605,7 @@ app.post('/api/recipes/:id/photo-from-url', async (req, res) => {
 });
 
 // Delete recipe
-app.delete('/api/recipes/:id', async (req, res) => {
+app.delete('/api/recipes/:id', requireRecipeEditor, async (req, res) => {
   try {
     const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [req.params.id]);
     await db.run('DELETE FROM recipes WHERE id = ?', [req.params.id]);
@@ -569,11 +715,12 @@ app.get('/api/search', async (req, res) => {
     const categoryId = req.query.category || null;
 
     let sql = `
-      SELECT DISTINCT r.*, c.name as category_name
+      SELECT DISTINCT r.*, c.name as category_name, ${recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
+      ${OWNER_JOIN}
       LEFT JOIN ingredients i ON r.id = i.recipe_id
-      WHERE (r.title LIKE ? OR r.notes LIKE ? OR i.text LIKE ? OR r.author LIKE ? OR r.description LIKE ?
+      WHERE (r.title LIKE ? OR r.id IN (SELECT recipe_id FROM comments WHERE body LIKE ?) OR i.text LIKE ? OR r.author LIKE ? OR r.description LIKE ?
         OR r.id IN (SELECT rt.recipe_id FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE t.name LIKE ?))
     `;
     let params = [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`];
@@ -598,6 +745,7 @@ app.get('/api/search', async (req, res) => {
         [recipe.id]
       );
       recipe.tags = await getRecipeTags(recipe.id);
+      shapeRecipe(recipe, req.user);
     }
 
     res.json(results);
@@ -685,7 +833,7 @@ app.listen(PORT, () => {
   console.log(`  PUT    /api/recipes/:id      - Update recipe`);
   console.log(`  DELETE /api/recipes/:id      - Delete recipe`);
   console.log(`  PUT    /api/recipes/:id/rating - Set rating`);
-  console.log(`  PUT    /api/recipes/:id/notes  - Set notes`);
+  console.log(`  GET/POST /api/recipes/:id/comments - Comments`);
   console.log(`  GET    /api/recipes/:id/cooks  - Cook history (paged)`);
   console.log(`  POST   /api/recipes/:id/cooks  - Log a cook`);
   console.log(`  GET    /api/categories       - Get all categories`);
