@@ -268,16 +268,77 @@ MIT
 
 Built with ❤️ for recipe management
 
-## Password protection (optional)
+## Accounts
 
-Set the `APP_PASSWORD` environment variable on the server to require a shared
-password before anyone can see recipes or photos. Leave it unset (the default
-for local development) and the app is open. Sessions last 30 days; changing the
-password signs everyone out.
+Everyone has their own account. There is no public sign-up: an **administrator
+invites people by email**, and each person chooses their own username and
+password from the link they receive. Sign in with either your email or your
+username.
+
+### First-time setup
+
+Create the administrator account (this is you). It prints a one-time link where
+you choose your username and password, and adopts every recipe that existed
+before accounts (along with their old rating and notes):
 
 ```sh
-APP_PASSWORD=your-password npm run backend
+npm run create-admin -- you@example.com
 ```
+
+On a server, you can set `ADMIN_EMAIL=you@example.com` instead and the invitation
+is created on first start (check the server log for the link). No password ever
+goes through an environment variable or a terminal.
+
+Locked out and email isn't working? Print a one-time reset link (valid 1 hour):
+
+```sh
+npm run create-admin -- --reset-link you@example.com
+```
+
+### Who can do what
+
+| | Regular user | Admin |
+|---|---|---|
+| View every recipe | yes | yes |
+| Add recipes, rate, comment, log a cook, add categories | yes | yes |
+| Edit or delete recipes | only their own | any |
+| Edit a comment | only their own | only their own |
+| Delete a comment | only their own | any |
+| Invite people, promote/demote, disable accounts, send reset links | no | yes |
+
+Ratings are one per person per recipe; everyone sees the average. Notes are a
+shared, cumulative thread of comments rather than a single field. Admins manage
+people from **account menu → Manage people**.
+
+### Email
+
+Invitations and password resets are emailed. Set these on the server (any SMTP
+provider works: Gmail app password, Resend, SES, Mailgun, ...):
+
+| Variable | Meaning |
+|---|---|
+| `APP_URL` | Your public address, e.g. `https://recipes.example.com`. Used for links in emails (never taken from the request). |
+| `SMTP_URL` | e.g. `smtps://user:password@smtp.example.com:465`; or use the next four instead |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Individual SMTP settings (`SMTP_SECURE=true` for port 465) |
+| `MAIL_FROM` | Sender, e.g. `Recipes <no-reply@example.com>` |
+
+With no SMTP settings, emails are printed to the server console, and the Manage
+people page shows each invite or reset link so you can send it yourself. That
+makes local development work with no email setup.
+
+### Security notes
+
+- Passwords are hashed with scrypt; 10-128 characters, common passwords refused.
+- Sessions are revocable server-side. Resetting or changing a password signs out
+  other devices; disabling someone signs them out immediately.
+- Invite links last 7 days and reset links 1 hour; both are single-use, and only
+  a hash of each is stored.
+- Sign-in, forgot-password and link checks are rate limited. Messages never reveal
+  whether an email or username has an account.
+- Run it behind HTTPS in production (Fly provides this); the session cookie is
+  marked `Secure` automatically.
+- Before accounts were first enabled, the database was copied to
+  `recipes.db.bak-pre-accounts` next to it.
 
 ## Docker
 
@@ -287,5 +348,6 @@ a persistent volume there:
 
 ```sh
 docker build -t recipe-app .
-docker run -p 8080:8080 -v recipe-data:/data -e APP_PASSWORD=your-password recipe-app
+docker run -p 8080:8080 -v recipe-data:/data \
+  -e APP_URL=http://localhost:8080 -e ADMIN_EMAIL=you@example.com recipe-app
 ```
