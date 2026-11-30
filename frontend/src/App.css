@@ -520,3 +520,38 @@
 .user-button:hover { background: #2a2a2a; }
 .user-button-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-panel { max-width: 420px; }
+
+/* Admin: people */
+.admin-panel { max-width: 960px; }
+.admin-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.admin-header h2 { margin: 0; }
+.admin-invite { margin: 12px 0 16px; padding: 14px; background: #faf6f5; border: 1px solid #eadad6; border-radius: 6px; }
+.admin-invite h3 { margin: 0 0 4px; font-size: 15px; }
+.admin-invite-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.admin-invite-row input[type="email"] { flex: 1 1 220px; min-width: 0; padding: 9px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+.admin-invite-row select { padding: 9px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; background: white; }
+.admin-notice p { margin: 0 0 6px; }
+.admin-link-row { display: flex; gap: 8px; }
+.admin-link-row input { flex: 1; min-width: 0; padding: 8px; border: 1px solid #b9dcb9; border-radius: 4px; font-size: 13px; background: white; }
+.admin-table-wrap { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.admin-table th { text-align: left; padding: 8px; border-bottom: 2px solid #ddd; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #777; }
+.admin-table td { padding: 10px 8px; border-bottom: 1px solid #eee; vertical-align: middle; }
+.admin-you { color: #888; font-size: 12px; }
+.admin-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.admin-actions button { padding: 5px 10px; font-size: 12.5px; background: white; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; }
+.admin-actions button:hover:not(:disabled) { background: #f5f5f5; }
+.admin-actions button:disabled { opacity: 0.5; cursor: default; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #eee; color: #555; }
+.badge-admin { background: #f3e2de; color: #8a3d2f; }
+.badge-active { background: #e1f1e1; color: #2a6a2a; }
+.badge-invited { background: #fff1d6; color: #8a6200; }
+.badge-disabled { background: #eee; color: #888; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 700px) {
+  .admin-table thead { display: none; }
+  .admin-table tr { display: block; padding: 8px 0; border-bottom: 1px solid #ddd; }
+  .admin-table td { display: flex; justify-content: space-between; gap: 12px; border: none; padding: 3px 8px; }
+  .admin-table td[data-label]::before { content: attr(data-label); color: #888; font-size: 12px; }
+  .admin-actions { justify-content: flex-start; padding-top: 6px; }
+}

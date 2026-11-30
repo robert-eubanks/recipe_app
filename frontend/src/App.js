@@ -9,6 +9,7 @@ import SearchBar from './components/SearchBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
 import ChangePassword from './components/ChangePassword';
+import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 
 const RECENT_COUNT = 10;
@@ -40,7 +41,7 @@ function App() {
   const menuRef = useRef(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef(null);
-  const [panel, setPanel] = useState(null); // null | 'password'
+  const [panel, setPanel] = useState(null); // null | 'password' | 'admin'
 
   // Fetch all recipes on mount
   useEffect(() => {
@@ -363,6 +364,9 @@ function App() {
           </button>
           {accountOpen && (
             <div className="header-menu-popup" role="menu">
+              {user?.role === 'admin' && (
+                <button type="button" role="menuitem" onClick={() => openPanel('admin')}>Manage people</button>
+              )}
               <button type="button" role="menuitem" onClick={() => openPanel('password')}>Change password</button>
               <button type="button" role="menuitem" onClick={logout}>Log out</button>
             </div>
@@ -402,6 +406,8 @@ function App() {
 
           {panel === 'password' ? (
             <ChangePassword onDone={() => setPanel(null)} />
+          ) : panel === 'admin' ? (
+            <AdminPanel currentUserId={user?.id} onDone={() => setPanel(null)} />
           ) : showImport ? (
             <ImportRecipe
               categories={categories}
