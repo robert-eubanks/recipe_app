@@ -8,7 +8,8 @@
     "backend": "cd backend && npm run dev",
     "frontend": "cd frontend && npm start",
     "start": "./start.sh",
-    "migrate": "cd backend && node migrate-recipes.js"
+    "migrate": "cd backend && node migrate-recipes.js",
+    "create-admin": "cd backend && node create-admin.js"
   },
   "keywords": [
     "recipes",

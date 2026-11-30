@@ -5,7 +5,12 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const { saveResizedPhoto, UnreadableImageError } = require('./image-helpers');
-const { createAuth } = require('./auth');
+const { createMailer } = require('./auth/mailer');
+const { getConfig } = require('./auth/config');
+const { loadUser, requireUser } = require('./auth/middleware');
+const { createAuthRouter, createAdminRouter } = require('./auth/routes');
+const { inviteFirstAdmin } = require('./auth/bootstrap');
+const authService = require('./auth/service');
 const db = require('./database');
 const {
   fetchAndParseRecipeUrl,
@@ -16,8 +21,9 @@ const {
 
 const app = express();
 const PORT = process.env.PORT || 5001;
-const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const auth = createAuth(process.env.APP_PASSWORD);
+const config = getConfig();
+const IS_PRODUCTION = config.isProduction;
+const mailer = createMailer();
 // Behind Fly's proxy: trust it so req.ip is the real client and req.secure reflects HTTPS.
 if (IS_PRODUCTION) app.set('trust proxy', 1);
 
@@ -125,12 +131,26 @@ if (!IS_PRODUCTION) app.use(cors());
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
-// Shared-password login (inactive unless APP_PASSWORD is set). These three
-// routes stay open; everything under /api and /uploads after them requires a session.
-app.post('/api/login', auth.login);
-app.post('/api/logout', auth.logout);
-app.get('/api/session', auth.session);
-app.use(['/api', '/uploads'], auth.requireAuth);
+// Baseline security headers. no-referrer keeps invite/reset tokens in link
+// URLs from leaking to other sites; API responses are per-user, so never cached.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
+// ---- Accounts ----
+// Sign-in, invitations and password reset are public; everything else under
+// /api and /uploads requires a signed-in user.
+app.use(['/api', '/uploads'], loadUser(db));
+app.use('/api/auth', createAuthRouter({ db, mailer, config }));
+app.use(['/api', '/uploads'], (req, res, next) => {
+  if (req.baseUrl === '/api' && req.path === '/health') return next();
+  requireUser(req, res, next);
+});
+app.use('/api/admin', createAdminRouter({ db, mailer, config }));
 
 // Serve uploaded recipe photos
 app.use('/uploads', express.static(UPLOADS_DIR));
@@ -610,10 +630,54 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || 'Unexpected server error' });
 });
 
+// Pages like /accept-invite and /reset-password are handled by the React app,
+// so any other non-API GET gets index.html (production build only).
+const FRONTEND_INDEX = path.join(__dirname, '../frontend/build/index.html');
+app.get(/^\/(?!api\/|uploads\/).*/, (req, res, next) => {
+  if (!fs.existsSync(FRONTEND_INDEX)) return next();
+  res.sendFile(FRONTEND_INDEX);
+});
+
+// Expired sessions and used/expired invite and reset tokens are only dead
+// weight; sweep them hourly.
+function startCleanup() {
+  const sweep = () => {
+    const now = Date.now();
+    db.run('DELETE FROM sessions WHERE expires_at < ?', [now]).catch(() => {});
+    db.run('DELETE FROM user_tokens WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)', [now, now - 24 * 3600 * 1000]).catch(() => {});
+  };
+  sweep();
+  setInterval(sweep, 3600 * 1000).unref();
+}
+
+async function startServer() {
+  await db.ready;
+  startCleanup();
+
+  if ((await authService.countUsers(db)) === 0) {
+    if (process.env.ADMIN_EMAIL) {
+      const result = await inviteFirstAdmin({ db, mailer, config }, process.env.ADMIN_EMAIL);
+      console.log(`\n👤 Created administrator invitation for ${process.env.ADMIN_EMAIL}${result.adopted ? ` (${result.adopted} existing recipes adopted)` : ''}`);
+      console.log(`   Set up the account here: ${result.link}\n`);
+    } else {
+      console.log('\n👤 No accounts exist yet. Create the administrator with:\n     npm run create-admin -- you@example.com\n   (or set ADMIN_EMAIL and restart)\n');
+    }
+  }
+  if (IS_PRODUCTION && !config.appUrlConfigured) {
+    console.warn('⚠️  APP_URL is not set. Links in emails will point to ' + config.appUrl + '. Set APP_URL to your public address.');
+  }
+  if (IS_PRODUCTION && mailer.mode !== 'smtp') {
+    console.warn('⚠️  SMTP is not configured: emails are not being sent. Admins are shown invite/reset links to pass along by hand.');
+  }
+
+  listen();
+}
+
+function listen() {
 app.listen(PORT, () => {
   console.log(`\n🍳 Recipe API server running on http://localhost:${PORT}`);
   console.log(`📁 Database: recipes.db`);
-  console.log(auth.enabled ? '🔒 Password login enabled' : '🔓 No APP_PASSWORD set — login disabled');
+  console.log(`📧 Email: ${mailer.mode === 'smtp' ? 'SMTP' : 'not configured (printed to this console)'}`);
   console.log(`\nAPI Routes:`);
   console.log(`  GET    /api/recipes          - Get all recipes`);
   console.log(`  GET    /api/recipes/:id      - Get single recipe`);
@@ -629,4 +693,10 @@ app.listen(PORT, () => {
   console.log(`  GET    /api/search?q=term    - Search recipes`);
   console.log(`  POST   /api/import/url       - Parse a recipe from a URL`);
   console.log(`  POST   /api/import/file      - Parse a recipe from a .pdf/.webloc file\n`);
+});
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start:', err);
+  process.exit(1);
 });

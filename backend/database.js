@@ -5,22 +5,45 @@ const fs = require('fs');
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_PATH = path.join(DATA_DIR, 'recipes.db');
 
+// Before the accounts schema is first applied, keep a copy of the existing
+// database so the migration can always be undone.
+function backupBeforeAccounts() {
+  const backupPath = `${DB_PATH}.bak-pre-accounts`;
+  try {
+    if (fs.existsSync(DB_PATH) && fs.statSync(DB_PATH).size > 0 && !fs.existsSync(backupPath)) {
+      fs.copyFileSync(DB_PATH, backupPath);
+      console.log('Backed up existing database to', backupPath);
+    }
+  } catch (err) {
+    console.error('Could not back up the database before migrating:', err.message);
+  }
+}
+
 class Database {
   constructor() {
-    this.db = new sqlite3.Database(DB_PATH, (err) => {
-      if (err) {
-        console.error('Error opening database', err);
-      } else {
-        console.log('Connected to SQLite database at', DB_PATH);
-        this.init();
-      }
+    backupBeforeAccounts();
+    // Resolves once the schema is in place; startup code that needs the
+    // accounts tables should await this.
+    this.ready = new Promise((resolve, reject) => {
+      this.db = new sqlite3.Database(DB_PATH, (err) => {
+        if (err) {
+          console.error('Error opening database', err);
+          reject(err);
+        } else {
+          console.log('Connected to SQLite database at', DB_PATH);
+          this.init(resolve);
+        }
+      });
     });
+    this.ready.catch(() => {});
   }
 
-  init() {
+  init(onReady) {
     // Create tables if they don't exist
     this.db.serialize(() => {
       this.db.run('PRAGMA foreign_keys = ON');
+      // The CLI and the server can touch the same file; wait briefly instead of failing.
+      this.db.run('PRAGMA busy_timeout = 5000');
       // Categories table
       this.db.run(`
         CREATE TABLE IF NOT EXISTS categories (
@@ -140,6 +163,89 @@ class Database {
           }
         });
       }
+
+      // ---- Accounts ----
+      // email and username are unique ignoring case. A user starts as 'invited'
+      // (created by an admin, no password yet), becomes 'active' when they accept
+      // the invitation, and can be 'disabled' by an admin.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          username TEXT UNIQUE COLLATE NOCASE,
+          password_hash TEXT,
+          role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+          status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active', 'disabled')),
+          created_by INTEGER REFERENCES users(id),
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          activated_at DATETIME,
+          last_login_at DATETIME
+        )
+      `);
+
+      // Single-use invite and password-reset links. Only a hash of the token is kept.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS user_tokens (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('invite', 'reset')),
+          token_hash TEXT NOT NULL UNIQUE,
+          expires_at INTEGER NOT NULL,
+          used_at INTEGER,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_user_tokens_user ON user_tokens(user_id, type)');
+
+      // Login sessions. The id is a hash of the cookie value.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        )
+      `);
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)');
+
+      // One rating per person per recipe; the displayed rating is the average.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS ratings (
+          recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          value INTEGER NOT NULL CHECK (value BETWEEN 1 AND 5),
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (recipe_id, user_id)
+        )
+      `);
+
+      // Cumulative notes/comments: anyone can add, each person manages their own.
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS comments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          body TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_comments_recipe ON comments(recipe_id, created_at)');
+
+      // Who owns each recipe and who logged each cook. NULL = pre-accounts data,
+      // which is adopted by the first admin and until then editable by admins only.
+      for (const [table, column] of [['recipes', 'owner_id'], ['cook_log', 'user_id']]) {
+        this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER REFERENCES users(id)`, (err) => {
+          if (err && !/duplicate column name/.test(err.message)) {
+            console.error(`Error adding ${column} to ${table}:`, err);
+          }
+        });
+      }
+
+      // Runs after everything queued above, so awaiting `ready` guarantees the schema exists.
+      this.db.run('SELECT 1', () => onReady());
     });
   }
 
