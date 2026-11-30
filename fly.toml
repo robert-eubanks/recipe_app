@@ -1,0 +1,39 @@
+# Fly.io configuration. See docs/DEPLOY-FLY.md for the full checklist.
+# Replace the two REPLACE-ME values (they must match: app name, and APP_URL).
+
+app = "REPLACE-ME"                 # your unique app name, e.g. "robert-recipes"
+primary_region = "iad"             # `fly platform regions` lists them; pick one near you
+
+[build]                            # builds from the Dockerfile in this folder
+
+[env]
+  # Public address, used for links in emails. Never taken from the request.
+  APP_URL = "https://REPLACE-ME.fly.dev"
+  # The Dockerfile already sets NODE_ENV=production, PORT=8080 and DATA_DIR=/data.
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep it running: sign-in rate limits live in memory, and a cold start
+  # delays the first page load. (Use "stop" + min_machines_running = 0 to save money.)
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/api/health"
+
+# The database and uploaded photos live on this volume. SQLite can only be
+# opened by ONE machine, so this app must run as exactly one machine in one region.
+[[mounts]]
+  source = "recipe_data"
+  destination = "/data"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"                 # image resizing and password hashing need headroom; raise to 1gb if logs show out-of-memory

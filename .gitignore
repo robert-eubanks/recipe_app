@@ -29,3 +29,6 @@ frontend/.env.production.local
 # Environment
 .env
 .env.local
+
+# Local data exports for deployment
+deploy-export/

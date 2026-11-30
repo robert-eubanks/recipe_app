@@ -351,3 +351,8 @@ docker build -t recipe-app .
 docker run -p 8080:8080 -v recipe-data:/data \
   -e APP_URL=http://localhost:8080 -e ADMIN_EMAIL=you@example.com recipe-app
 ```
+
+## Deploying
+
+See [docs/DEPLOY-FLY.md](docs/DEPLOY-FLY.md) for a step-by-step Fly.io checklist, including moving your
+existing data to the server and taking backups.
