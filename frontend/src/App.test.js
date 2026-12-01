@@ -191,3 +191,16 @@ test('the people page is only for administrators', async () => {
   await renderApp();
   expect(view.container.querySelector('.browse-heading')).not.toBeNull();
 });
+
+test('the Index link in the left nav shows every recipe by name and by category', async () => {
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Index'));
+  expect(window.location.pathname).toBe('/index');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Index');
+  expect(view.container.querySelector('.recipe-index')).not.toBeNull();
+  expect(view.container.querySelectorAll('.index-section-heading')).toHaveLength(2);
+  click(view.container.querySelector('.index-entry'));
+  expect(window.location.pathname).toMatch(/^\/recipe\/\d+$/);
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(window.location.pathname).toBe('/index');
+});

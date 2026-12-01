@@ -1,14 +1,14 @@
 # Fly.io configuration. See docs/DEPLOY-FLY.md for the full checklist.
 # Replace the two REPLACE-ME values (they must match: app name, and APP_URL).
 
-app = "REPLACE-ME"                 # your unique app name, e.g. "robert-recipes"
+app = "eatme"                      # your unique app name, e.g. "robert-recipes"
 primary_region = "iad"             # `fly platform regions` lists them; pick one near you
 
 [build]                            # builds from the Dockerfile in this folder
 
 [env]
   # Public address, used for links in emails. Never taken from the request.
-  APP_URL = "https://REPLACE-ME.fly.dev"
+  APP_URL = "https://eatme.fly.dev"
   # The Dockerfile already sets NODE_ENV=production, PORT=8080 and DATA_DIR=/data.
 
 [http_service]

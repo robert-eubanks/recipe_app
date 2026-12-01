@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useContext } from 'react';
 import axios from 'axios';
 import './App.css';
 import RecipeGrid from './components/RecipeGrid';
+import RecipeIndex from './components/RecipeIndex';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
@@ -355,6 +356,14 @@ function App() {
               New &amp; not cooked
             </button>
 
+            <button
+              type="button"
+              className={`sidebar-link ${route.name === 'index' ? 'active' : ''}`}
+              onClick={() => go(paths.index())}
+            >
+              Index
+            </button>
+
             <h2 className="sidebar-heading">Categories</h2>
             {categories.map((cat) => (
               <button
@@ -406,6 +415,11 @@ function App() {
                 <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
               ) : null}
             </>
+          ) : screen === 'index' ? (
+            <section>
+              <h2 className="browse-heading">Index</h2>
+              <RecipeIndex recipes={recipes} categories={categories} onSelectRecipe={handleSelectRecipe} />
+            </section>
           ) : (
             <section>
               <h2 className="browse-heading">{heading}</h2>

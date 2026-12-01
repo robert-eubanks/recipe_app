@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 export const paths = {
   home: () => '/',
   newUncooked: () => '/new-uncooked',
+  index: () => '/index',
   category: (id) => `/category/${id}`,
   recipe: (id) => `/recipe/${id}`,
   search: (q) => `/search?q=${encodeURIComponent(q)}`,
@@ -22,6 +23,7 @@ export function parseRoute(pathname, search = '') {
   if ((m = path.match(/^\/recipe\/(\d+)$/))) return { name: 'recipe', recipeId: Number(m[1]) };
   if ((m = path.match(/^\/category\/(\d+)$/))) return { name: 'category', categoryId: Number(m[1]) };
   if (path === '/new-uncooked') return { name: 'new-uncooked' };
+  if (path === '/index') return { name: 'index' };
   if (path === '/search') return { name: 'search', q: new URLSearchParams(search).get('q') || '' };
   if (path === '/add') return { name: 'add' };
   if (path === '/import') return { name: 'import' };
@@ -31,7 +33,7 @@ export function parseRoute(pathname, search = '') {
 }
 
 // Routes that show a list of recipes. "Back" and "Cancel" return to the last one.
-export const isBrowseRoute = (route) => ['home', 'category', 'new-uncooked', 'search'].includes(route.name);
+export const isBrowseRoute = (route) => ['home', 'category', 'new-uncooked', 'index', 'search'].includes(route.name);
 
 const listeners = new Set();
 

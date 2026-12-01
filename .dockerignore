@@ -7,3 +7,6 @@ backend/uploads
 *.jpg
 *.md
 start.sh
+
+# macOS sync-conflict copies like "file 2.js"
+**/* 2.*
