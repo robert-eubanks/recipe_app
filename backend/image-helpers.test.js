@@ -69,7 +69,6 @@ test('rejects bytes that are not an image, with a readable message', async () =>
 const formats = {
   'HEIC (iPhone/Mac)': () => fixture('sample.heic'),
   'JPEG XL': () => fixture('sample.jxl'),
-  'BMP': () => fixture('sample.bmp'),
   'JPEG': () => fixture('sample.jpg'),
   'PNG': () => sharp(fixture('sample.jpg')).png().toBuffer(),
   'WebP': () => sharp(fixture('sample.jpg')).webp().toBuffer(),
@@ -115,13 +114,14 @@ test('a truncated HEIC fails cleanly instead of crashing', async () => {
   await assert.rejects(saveResizedPhoto(fixture('sample.heic').subarray(0, 200), tmpDir(), 7), UnreadableImageError);
 });
 
-test('a tiny BMP that declares an enormous picture is refused before any decoding', async () => {
-  const bmp = Buffer.alloc(60);
-  bmp.write('BM', 0);
-  bmp.writeInt32LE(40, 14);
-  bmp.writeInt32LE(40000, 18);
-  bmp.writeInt32LE(40000, 22);
-  await assert.rejects(saveResizedPhoto(bmp, tmpDir(), 5), /too large to process/);
+test('BMP is refused with a message saying what to do instead, and nothing is saved', async () => {
+  const dir = tmpDir();
+  await assert.rejects(saveResizedPhoto(fixture('sample.bmp'), dir, 5), (err) => {
+    assert.ok(err instanceof UnreadableImageError);
+    assert.match(err.message, /BMP images are not supported.*JPEG or PNG/);
+    return true;
+  });
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
 
 test('a HEIC that declares an enormous picture is refused before any decoding', async () => {

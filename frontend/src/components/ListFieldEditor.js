@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 function ListFieldEditor({
   label,
@@ -15,10 +15,21 @@ function ListFieldEditor({
   onArrayChange,
   onAddArrayItem,
   onRemoveArrayItem,
+  onInsertArrayItem,
+  onMoveArrayItem,
   onSetArray,
+  itemNoun = 'item',
 }) {
   const [mode, setMode] = useState('individual');
   const [pasteText, setPasteText] = useState('');
+  // Row inputs by their index in the full array, so a new or moved row can get focus.
+  const inputRefs = useRef(new Map());
+  const [focusIndex, setFocusIndex] = useState(null);
+  useEffect(() => {
+    if (focusIndex === null) return;
+    inputRefs.current.get(focusIndex)?.focus();
+    setFocusIndex(null);
+  }, [focusIndex, items]);
 
   const parsed = useMemo(() => parse(pasteText), [pasteText, parse]);
 
@@ -56,31 +67,71 @@ function ListFieldEditor({
     setMode('individual');
   };
 
-  const renderItemInput = (item, index) => {
+  // Enter in a one-line row starts a new row below it (rather than submitting
+  // the whole form half-finished).
+  const handleKeyDown = (e, index) => {
+    if (multiline || e.key !== 'Enter' || !onInsertArrayItem) return;
+    e.preventDefault();
+    onInsertArrayItem(name, index);
+    setFocusIndex(index + 1);
+  };
+
+  const move = (from, to) => {
+    onMoveArrayItem(name, from, to);
+    setFocusIndex(to);
+  };
+
+  const renderItemInput = (item, index, position) => {
     const shared = {
       value: item.text,
       onChange: (e) => onArrayChange(index, name, e.target.value),
+      onKeyDown: (e) => handleKeyDown(e, index),
       placeholder,
+      'aria-label': `${itemNoun} ${position + 1}`,
+      ref: (el) => (el ? inputRefs.current.set(index, el) : inputRefs.current.delete(index)),
     };
     return multiline
       ? <textarea {...shared} style={{ flex: 1, minHeight: '60px' }} />
       : <input type="text" {...shared} style={{ flex: 1 }} />;
   };
 
-  const renderItemRow = ({ item, index }) => (
-    <div key={index} style={{ marginBottom: '8px', display: 'flex', gap: '8px' }}>
-      {renderItemInput(item, index)}
-      {visibleEntries.length > 1 && (
-        <button
-          type="button"
-          className="btn btn-danger btn-small"
-          onClick={() => onRemoveArrayItem(index, name)}
-        >
-          ✕
-        </button>
-      )}
-    </div>
-  );
+  const renderItemRow = ({ item, index }, position) => {
+    const prev = visibleEntries[position - 1];
+    const next = visibleEntries[position + 1];
+    const many = visibleEntries.length > 1;
+    return (
+      <div key={index} className="list-row">
+        {multiline && <span className="list-row-number" aria-hidden="true">{position + 1}.</span>}
+        {renderItemInput(item, index, position)}
+        {many && onMoveArrayItem && (
+          <>
+            <button type="button" className="btn btn-secondary btn-small" disabled={!prev}
+              aria-label={`Move ${itemNoun} ${position + 1} up`} title="Move up"
+              onClick={() => move(index, prev.index)}>↑</button>
+            <button type="button" className="btn btn-secondary btn-small" disabled={!next}
+              aria-label={`Move ${itemNoun} ${position + 1} down`} title="Move down"
+              onClick={() => move(index, next.index)}>↓</button>
+          </>
+        )}
+        {multiline && onInsertArrayItem && (
+          <button type="button" className="btn btn-secondary btn-small"
+            aria-label={`Add a ${itemNoun} after ${itemNoun} ${position + 1}`} title="Add one below"
+            onClick={() => { onInsertArrayItem(name, index); setFocusIndex(index + 1); }}>+</button>
+        )}
+        {many && (
+          <button
+            type="button"
+            className="btn btn-danger btn-small"
+            aria-label={`Remove ${itemNoun} ${position + 1}`}
+            title="Remove"
+            onClick={() => onRemoveArrayItem(index, name)}
+          >
+            ✕
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const renderItems = () => (
     <>
@@ -88,7 +139,12 @@ function ListFieldEditor({
       <button
         type="button"
         className="btn btn-secondary"
-        onClick={() => onAddArrayItem(name, hasSections ? section : null)}
+        onClick={() => {
+          onAddArrayItem(name, hasSections ? section : null);
+          // The new row lands after this list's last row.
+          const last = visibleEntries[visibleEntries.length - 1];
+          setFocusIndex(last ? last.index + 1 : items.length);
+        }}
         style={{ marginTop: '8px' }}
       >
         {addLabel}
@@ -118,6 +174,9 @@ function ListFieldEditor({
       </div>
 
       {mode === 'individual' && renderItems()}
+      {mode === 'individual' && !multiline && onInsertArrayItem && (
+        <p className="paste-hint">Press Enter to start a new line below.</p>
+      )}
 
       {mode === 'paste' && (
         <>

@@ -71,6 +71,9 @@ function fillNullSections(items, fallback = 'Section 1') {
 // all of which render the same RecipeFormFields component.
 export function useRecipeFormState(initialRecipe) {
   const [formData, setFormData] = useState(() => buildRecipeFormData(initialRecipe));
+  // What the form held when it was opened, to tell whether anything has changed.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(formData));
+  const isDirty = JSON.stringify(formData) !== baseline;
 
   // One shared toggle for the whole recipe (not per-list): a cake+icing split
   // affects ingredients and instructions together. Initialized from whether
@@ -78,6 +81,14 @@ export function useRecipeFormState(initialRecipe) {
   const [hasSections, setHasSections] = useState(() =>
     hasAnySection(formData.ingredients) || hasAnySection(formData.instructions)
   );
+
+  // Starts the form over from `recipe` (or empty), discarding any edits.
+  const reset = (recipe) => {
+    const fresh = buildRecipeFormData(recipe);
+    setFormData(fresh);
+    setBaseline(JSON.stringify(fresh));
+    setHasSections(hasAnySection(fresh.ingredients) || hasAnySection(fresh.instructions));
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -110,6 +121,27 @@ export function useRecipeFormState(initialRecipe) {
         ...prev,
         [arrayName]: [...arr.slice(0, insertAt), { text: '', section }, ...arr.slice(insertAt)],
       };
+    });
+  };
+
+  // Adds a blank row right after `index`, in the same section, for fixing a
+  // missed ingredient or step without retyping everything below it.
+  const handleInsertArrayItem = (arrayName, index) => {
+    setFormData((prev) => {
+      const arr = prev[arrayName];
+      const section = arr[index] ? arr[index].section : null;
+      return { ...prev, [arrayName]: [...arr.slice(0, index + 1), { text: '', section }, ...arr.slice(index + 1)] };
+    });
+  };
+
+  // Swaps two rows (the editor only offers neighbours within one section).
+  const handleMoveArrayItem = (arrayName, from, to) => {
+    setFormData((prev) => {
+      const arr = prev[arrayName];
+      if (to < 0 || to >= arr.length || arr[from].section !== arr[to].section) return prev;
+      const next = [...arr];
+      [next[from], next[to]] = [next[to], next[from]];
+      return { ...prev, [arrayName]: next };
     });
   };
 
@@ -235,11 +267,15 @@ export function useRecipeFormState(initialRecipe) {
   return {
     formData,
     setFormData,
+    isDirty,
+    reset,
     hasSections,
     handleInputChange,
     handleArrayChange,
     handleAddArrayItem,
     handleRemoveArrayItem,
+    handleInsertArrayItem,
+    handleMoveArrayItem,
     handleSetArray,
     handleAddSection,
     handleRenameSection,

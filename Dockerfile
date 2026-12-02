@@ -1,5 +1,5 @@
 # Stage 1: build the React frontend
-FROM node:22-trixie-slim AS frontend
+FROM node:24-trixie-slim AS frontend
 RUN npm install -g npm@12.0.2
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: backend runtime (serves the API and the built frontend)
-FROM node:22-trixie-slim
+FROM node:24-trixie-slim
 RUN npm install -g npm@12.0.2
 WORKDIR /app/backend
 ENV NODE_ENV=production \

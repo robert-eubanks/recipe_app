@@ -5,6 +5,7 @@ import CookLogForm from './CookLogForm';
 import CookHistory from './CookHistory';
 import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
+import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 
 function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -12,28 +13,39 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [photoFile, setPhotoFile] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
-  const {
-    formData,
-    hasSections,
-    handleInputChange,
-    handleArrayChange,
-    handleAddArrayItem,
-    handleRemoveArrayItem,
-    handleSetArray,
-    handleAddSection,
-    handleRenameSection,
-    handleRemoveSection,
-    handleToggleSections,
-    handleApplyNutrition,
-    cleanFormData,
-  } = useRecipeFormState(recipe);
+  const [saving, setSaving] = useState(false);
+  const form = useRecipeFormState(recipe);
+  const { isDirty, reset, cleanFormData } = form;
 
+  const hasChanges = isDirty || photoFile !== null || removePhoto;
+  useLeaveGuard(isEditing && hasChanges);
+
+  // Always start editing from the recipe as it is now, never from leftovers of
+  // an earlier, cancelled edit.
+  const startEditing = () => {
+    reset(recipe);
+    setPhotoFile(null);
+    setRemovePhoto(false);
+    setIsEditing(true);
+  };
+
+  const cancelEditing = () => {
+    if (hasChanges && !window.confirm(LEAVE_MESSAGE)) return;
+    setIsEditing(false);
+  };
+
+  // The form stays open (with everything typed) unless the save worked.
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const cleanData = cleanFormData();
     const submitData = removePhoto ? { ...cleanData, remove_photo: true } : cleanData;
-    await onUpdate(submitData, photoFile);
-    setIsEditing(false);
+    setSaving(true);
+    try {
+      if (await onUpdate(submitData, photoFile)) setIsEditing(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Your own rating, saved immediately (no edit mode). Clicking your current
@@ -54,32 +66,9 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
     return (
       <form onSubmit={handleSubmit} className="recipe-detail">
         <h2>Edit Recipe</h2>
-
-        <div className="form-group">
-          <label>Title *</label>
-          <input
-            type="text"
-            name="title"
-            value={formData.title}
-            onChange={handleInputChange}
-            required
-          />
-        </div>
-
         <RecipeFormFields
-          formData={formData}
+          form={form}
           categories={categories}
-          onFieldChange={handleInputChange}
-          onArrayChange={handleArrayChange}
-          onAddArrayItem={handleAddArrayItem}
-          onRemoveArrayItem={handleRemoveArrayItem}
-          onSetArray={handleSetArray}
-          hasSections={hasSections}
-          onToggleSections={handleToggleSections}
-          onAddSection={handleAddSection}
-          onRenameSection={handleRenameSection}
-          onRemoveSection={handleRemoveSection}
-          onApplyNutrition={handleApplyNutrition}
           onPhotoFileChange={setPhotoFile}
           existingPhoto={recipe.image_path ? { path: recipe.image_path, title: recipe.title } : null}
           removePhoto={removePhoto}
@@ -87,8 +76,8 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
         />
 
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">Save Changes</button>
-          <button type="button" className="btn btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
+          <button type="button" className="btn btn-secondary" onClick={cancelEditing} disabled={saving}>Cancel</button>
         </div>
       </form>
     );
@@ -98,15 +87,16 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
 
   return (
     <div className="recipe-detail-wrapper">
+      {/* At the top, where they're found without scrolling past comments and history. */}
+      <div className="recipe-actions">
+        <button type="button" className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
+        {/* Only the person who added a recipe (or an admin) can change or delete it. */}
+        {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
+        {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
+      </div>
       <Layout recipe={recipe} onRatingChange={handleRate} />
       <Comments recipeId={recipe.id} />
       <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
-      <div className="recipe-actions">
-        <button className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
-        {/* Only the person who added a recipe (or an admin) can change or delete it. */}
-        {recipe.can_edit && <button className="btn btn-primary" onClick={() => setIsEditing(true)}>Edit</button>}
-        {recipe.can_edit && <button className="btn btn-danger" onClick={() => onDelete(recipe.id)}>Delete</button>}
-      </div>
     </div>
   );
 }

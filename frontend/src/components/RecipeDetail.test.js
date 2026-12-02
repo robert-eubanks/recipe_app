@@ -1,7 +1,7 @@
 import React from 'react';
 import axios from 'axios';
 import RecipeDetail from './RecipeDetail';
-import { mount, click, flush, byText } from '../testUtils';
+import { mount, click, type, submit, flush, byText } from '../testUtils';
 
 vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 
@@ -143,4 +143,75 @@ test('the recipe page includes the notes & comments thread for this recipe', asy
   expect(axios.get).toHaveBeenCalledWith('/api/recipes/7/comments');
   expect(view.container.textContent).toContain('Notes & Comments');
   expect(q('textarea[aria-label="Add a note or comment"]')).not.toBeNull();
+});
+
+// ---- editing safely ----
+
+const mine = { ...baseRecipe, can_edit: true };
+const titleInput = () => q('form input[name="title"]');
+const startEdit = () => click(byText(view.container, 'button', 'Edit'));
+
+test('a failed save keeps the form open with everything typed', async () => {
+  const onUpdate = vi.fn().mockResolvedValue(false);
+  await render({ onUpdate }, mine);
+  startEdit();
+  type(titleInput(), 'Osso Buco, my way');
+  submit(q('form.recipe-detail'));
+  await flush();
+  expect(onUpdate).toHaveBeenCalledTimes(1);
+  expect(titleInput().value).toBe('Osso Buco, my way');
+});
+
+test('a successful save closes the form', async () => {
+  await render({ onUpdate: vi.fn().mockResolvedValue(true) }, mine);
+  startEdit();
+  type(titleInput(), 'Renamed');
+  submit(q('form.recipe-detail'));
+  await flush();
+  expect(titleInput()).toBeNull();
+});
+
+test('Save is disabled while saving, so a second click does nothing', async () => {
+  let finish;
+  const onUpdate = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+  await render({ onUpdate }, mine);
+  startEdit();
+  submit(q('form.recipe-detail'));
+  await flush();
+  const save = byText(view.container, 'button', 'Saving…');
+  expect(save.disabled).toBe(true);
+  submit(q('form.recipe-detail'));
+  await flush();
+  expect(onUpdate).toHaveBeenCalledTimes(1);
+  finish(true);
+  await flush();
+});
+
+test('Cancel throws edits away: editing again starts from the saved recipe', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await render({}, mine);
+  startEdit();
+  type(titleInput(), 'Something else');
+  click(byText(view.container, 'button', 'Cancel'));
+  expect(window.confirm).toHaveBeenCalled();
+  startEdit();
+  expect(titleInput().value).toBe('Osso Buco');
+});
+
+test('Cancel with unsaved changes asks first, and saying no keeps editing', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
+  await render({}, mine);
+  startEdit();
+  type(titleInput(), 'Half done');
+  click(byText(view.container, 'button', 'Cancel'));
+  expect(titleInput().value).toBe('Half done');
+});
+
+test('Cancel with no changes closes without asking', async () => {
+  vi.spyOn(window, 'confirm');
+  await render({}, mine);
+  startEdit();
+  click(byText(view.container, 'button', 'Cancel'));
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(titleInput()).toBeNull();
 });

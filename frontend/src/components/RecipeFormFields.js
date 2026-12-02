@@ -1,36 +1,77 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import StarRating from './StarRating';
 import ListFieldEditor from './ListFieldEditor';
 import NutritionFieldEditor from './NutritionFieldEditor';
 import { parseIngredients, parseInstructions } from '../utils/parseList';
+import { NUTRITION_FIELDS } from '../utils/parseNutrition';
 
+// A section's name is edited here and only committed on blur or Enter, so a
+// half-typed name never merges with another section or empties out.
+function SectionNameInput({ id, label, existing, onRename }) {
+  const [draft, setDraft] = useState(label);
+  useEffect(() => setDraft(label), [label]);
+  const commit = () => {
+    const name = draft.trim();
+    if (!name || name === label) return setDraft(label);
+    if (existing.includes(name)) {
+      window.alert(`There is already a section called "${name}".`);
+      return setDraft(label);
+    }
+    onRename(label, name);
+  };
+  return (
+    <input
+      id={id}
+      type="text"
+      className="section-name-input"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        }
+      }}
+    />
+  );
+}
+
+// The fields shared by the add, edit and import-review forms, in the order a
+// recipe is usually written: what it is, what goes in it and how to make it,
+// then the details.
 function RecipeFormFields({
-  formData,
+  form,
   categories,
-  onFieldChange,
-  onArrayChange,
-  onAddArrayItem,
-  onRemoveArrayItem,
-  onSetArray,
-  hasSections,
-  onToggleSections,
-  onAddSection,
-  onRenameSection,
-  onRemoveSection,
-  onApplyNutrition,
-  onRatingChange,
   onPhotoFileChange,
-  showSourceFile = false,
   isNewRecipe = false,
   existingPhoto,
   removePhoto,
   onRemovePhotoChange,
 }) {
-  const [selectedSection, setSelectedSection] = useState(null);
+  const {
+    formData,
+    hasSections,
+    handleInputChange: onFieldChange,
+    handleArrayChange,
+    handleAddArrayItem,
+    handleRemoveArrayItem,
+    handleInsertArrayItem,
+    handleMoveArrayItem,
+    handleSetArray,
+    handleAddSection,
+    handleRenameSection,
+    handleRemoveSection,
+    handleToggleSections,
+    handleApplyNutrition,
+    handleRatingChange,
+  } = form;
+  const uid = useId();
+  const id = (name) => `${uid}-${name}`;
+  const [hasNewPhoto, setHasNewPhoto] = useState(false);
 
-  // The list of section names, in the order they first appear (ingredients
-  // first, then any section only present in instructions) — one shared list
-  // drives both editors below, since a section spans both.
+  // Section names in the order they first appear (ingredients first, then any
+  // section only present in instructions). A section spans both lists.
   const sectionLabels = useMemo(() => {
     const labels = [];
     const seen = new Set();
@@ -43,341 +84,192 @@ function RecipeFormFields({
     return labels;
   }, [formData.ingredients, formData.instructions]);
 
-  // Keeps the selection valid: defaults to the first section once sections
-  // turn on, and re-picks one if the selected section was renamed away or removed.
-  useEffect(() => {
-    if (!hasSections) return;
-    if (!sectionLabels.length) {
-      if (selectedSection !== null) setSelectedSection(null);
-      return;
-    }
-    if (!selectedSection || !sectionLabels.includes(selectedSection)) {
-      setSelectedSection(sectionLabels[0]);
-    }
-  }, [hasSections, sectionLabels, selectedSection]);
-
-  const handleAddSectionClick = () => {
-    setSelectedSection(onAddSection());
+  const handleRemoveSectionClick = (label) => {
+    if (window.confirm(`Remove the "${label}" section and its ingredients and steps?`)) handleRemoveSection(label);
   };
 
-  // Keeps the selection pointed at the section being renamed. Without this,
-  // selectedSection would still hold the old label after the rename commits,
-  // the clamping effect above would find it missing from sectionLabels, and
-  // selection would jump to the first section — losing focus mid-keystroke.
-  const handleSectionNameChange = (e) => {
-    const newLabel = e.target.value;
-    onRenameSection(selectedSection, newLabel);
-    // Mirrors handleRenameSection's own guard: a blank name is rejected and
-    // the underlying data keeps its old label, so the selection must too.
-    if (newLabel.trim()) setSelectedSection(newLabel);
+  const listEditors = (section) => {
+    const shared = {
+      hasSections,
+      section,
+      onArrayChange: handleArrayChange,
+      onAddArrayItem: handleAddArrayItem,
+      onRemoveArrayItem: handleRemoveArrayItem,
+      onInsertArrayItem: handleInsertArrayItem,
+      onMoveArrayItem: handleMoveArrayItem,
+      onSetArray: handleSetArray,
+    };
+    const splitHint = hasSections ? '' : ' A line like "For the Icing" or "Icing:" starts a new sub-recipe.';
+    return (
+      <>
+        <ListFieldEditor
+          {...shared}
+          label="Ingredients"
+          name="ingredients"
+          itemNoun="ingredient"
+          items={formData.ingredients}
+          parse={parseIngredients}
+          placeholder="e.g., 2 cups flour"
+          pastePlaceholder={'2 cups all-purpose flour\n1 tsp kosher salt\n3 tablespoons butter, melted'}
+          pasteHint={`One ingredient per line. If it all arrives on one line, quantities and measures are used to split it.${splitHint}`}
+          addLabel="+ Add Ingredient"
+        />
+        <ListFieldEditor
+          {...shared}
+          label="Instructions"
+          name="instructions"
+          itemNoun="step"
+          items={formData.instructions}
+          parse={parseInstructions}
+          placeholder="Step by step instructions"
+          pastePlaceholder={'1. Preheat the oven to 400 degrees.\n2. Mix the dry ingredients.\n3. Bake for 25 minutes.'}
+          pasteHint={`One step per line. A single run-together block is split on numbered or bulleted list markers.${splitHint}`}
+          addLabel="+ Add Step"
+          multiline
+        />
+      </>
+    );
   };
 
-  const handleRemoveSectionClick = () => {
-    if (!selectedSection) return;
-    if (window.confirm(`Remove the "${selectedSection}" section and its ingredients/instructions?`)) {
-      onRemoveSection(selectedSection);
-    }
-  };
+  const textField = (name, label, placeholder, props = {}) => (
+    <div className="form-group">
+      <label htmlFor={id(name)}>{label}</label>
+      <input id={id(name)} type="text" name={name} value={formData[name]} onChange={onFieldChange} placeholder={placeholder} {...props} />
+    </div>
+  );
 
-  const showSectionContent = !hasSections || selectedSection;
+  const showingPhoto = (existingPhoto && !removePhoto) || hasNewPhoto;
+  const hasNutrition = NUTRITION_FIELDS.some(({ key }) => formData[key]);
 
   return (
     <>
-      <div className="form-group">
-        <label>Subtitle</label>
-        <input
-          type="text"
-          name="subtitle"
-          value={formData.subtitle}
-          onChange={onFieldChange}
-          placeholder="A short subtitle"
-        />
-      </div>
-
-      <div className="form-group">
-        <label>Author</label>
-        <input
-          type="text"
-          name="author"
-          value={formData.author}
-          onChange={onFieldChange}
-          placeholder="Recipe author"
-        />
-      </div>
-
-      <div className="form-group">
-        <label>Description</label>
-        <textarea
-          name="description"
-          value={formData.description}
-          onChange={onFieldChange}
-          placeholder="A short description of the recipe"
-        />
-      </div>
-
-      <div className="form-group">
-        <label>Tags</label>
-        <input
-          type="text"
-          name="tags"
-          value={formData.tags}
-          onChange={onFieldChange}
-          placeholder="Comma-separated, e.g. Italian, dinner, pasta, weeknight"
-        />
-      </div>
-
       <div className="form-row">
+        {textField('title', 'Title *', 'Recipe name', { required: true })}
         <div className="form-group">
-          <label>Category</label>
-          <select
-            name="category_id"
-            value={formData.category_id || ''}
-            onChange={onFieldChange}
-          >
+          <label htmlFor={id('category_id')}>Category</label>
+          <select id={id('category_id')} name="category_id" value={formData.category_id || ''} onChange={onFieldChange}>
             <option value="">-- Select Category --</option>
-            {categories.map(cat => (
+            {categories.map((cat) => (
               <option key={cat.id} value={cat.id}>{cat.name}</option>
             ))}
           </select>
         </div>
-
-        <div className="form-group">
-          <label>Servings</label>
-          <input
-            type="text"
-            name="servings"
-            value={formData.servings}
-            onChange={onFieldChange}
-            placeholder="4 servings"
-          />
-        </div>
       </div>
 
-      <div className="form-row">
+      <fieldset className="form-section">
+        <legend>Ingredients &amp; instructions</legend>
         <div className="form-group">
-          <label>Prep Time</label>
-          <input
-            type="text"
-            name="prep_time"
-            value={formData.prep_time}
-            onChange={onFieldChange}
-            placeholder="15 min"
-          />
+          <label className="checkbox-label">
+            <input type="checkbox" checked={hasSections} onChange={(e) => handleToggleSections(e.target.checked)} />
+            This recipe has multiple sub-recipes (e.g. a cake and its icing)
+          </label>
         </div>
 
-        <div className="form-group">
-          <label>Cook Time</label>
-          <input
-            type="text"
-            name="cook_time"
-            value={formData.cook_time}
-            onChange={onFieldChange}
-            placeholder="30 min"
-          />
-        </div>
-      </div>
+        {!hasSections && listEditors(null)}
 
-      <div className="form-group">
-        <label>Total Time</label>
-        <input
-          type="text"
-          name="total_time"
-          value={formData.total_time}
-          onChange={onFieldChange}
-          placeholder="45 min"
-        />
-      </div>
-
-      {showSourceFile && (
-        <div className="form-group">
-          <label>Source File</label>
-          <input
-            type="text"
-            name="source_file"
-            value={formData.source_file}
-            onChange={onFieldChange}
-            placeholder="e.g., Cookbook.pdf"
-          />
-        </div>
-      )}
-
-      <div className="form-group">
-        <label style={{ fontWeight: 'normal', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <input
-            type="checkbox"
-            checked={hasSections}
-            onChange={(e) => onToggleSections(e.target.checked)}
-            style={{ width: 'auto' }}
-          />
-          This recipe has multiple sub-recipes (e.g. a cake and its icing)
-        </label>
-      </div>
-
-      {hasSections && (
-        <div className="form-group">
-          <label>Sections</label>
-          <div className="section-list">
-            {sectionLabels.length ? (
-              sectionLabels.map((lbl) => (
-                <button
-                  key={lbl}
-                  type="button"
-                  className={`section-list-item ${lbl === selectedSection ? 'active' : ''}`}
-                  onClick={() => setSelectedSection(lbl)}
-                >
-                  {lbl}
-                </button>
-              ))
-            ) : (
-              <p className="section-list-empty">No sections yet — add one to get started.</p>
+        {hasSections && (
+          <>
+            {sectionLabels.length === 0 && (
+              <p className="section-list-empty">No sections yet. Add one to get started.</p>
             )}
-          </div>
-          <div className="section-list-actions">
-            <button type="button" className="btn btn-secondary" onClick={handleAddSectionClick}>
-              Add Section
+            {/* Keyed by position, so renaming a section doesn't rebuild its block. */}
+            {sectionLabels.map((label, i) => (
+              <div key={i} className="section-block">
+                <div className="section-block-header">
+                  <label htmlFor={id(`section-${i}`)} className="visually-hidden">Section name</label>
+                  <SectionNameInput id={id(`section-${i}`)} label={label} existing={sectionLabels} onRename={handleRenameSection} />
+                  <button type="button" className="btn btn-danger btn-small" onClick={() => handleRemoveSectionClick(label)}>
+                    Remove section
+                  </button>
+                </div>
+                {listEditors(label)}
+              </div>
+            ))}
+            <button type="button" className="btn btn-secondary" onClick={handleAddSection}>
+              + Add Section
             </button>
-            <button
-              type="button"
-              className="btn btn-danger"
-              disabled={!selectedSection}
-              onClick={handleRemoveSectionClick}
-            >
-              Remove Section
-            </button>
-          </div>
+          </>
+        )}
+      </fieldset>
+
+      <fieldset className="form-section">
+        <legend>Time &amp; servings</legend>
+        <div className="form-row">
+          {textField('servings', 'Servings', '4 servings')}
+          {textField('total_time', 'Total Time', '45 min')}
         </div>
-      )}
+        <div className="form-row">
+          {textField('prep_time', 'Prep Time', '15 min')}
+          {textField('cook_time', 'Cook Time', '30 min')}
+        </div>
+      </fieldset>
 
-      {hasSections && selectedSection && <hr className="section-divider" />}
-
-      {hasSections && selectedSection && (
+      <fieldset className="form-section">
+        <legend>About this recipe</legend>
+        {textField('subtitle', 'Subtitle', 'A short subtitle')}
+        {textField('author', 'Author', 'Recipe author')}
         <div className="form-group">
-          <label className="list-section-label">Section Name</label>
-          <input
-            type="text"
-            value={selectedSection}
-            onChange={handleSectionNameChange}
-          />
+          <label htmlFor={id('description')}>Description</label>
+          <textarea id={id('description')} name="description" value={formData.description} onChange={onFieldChange} placeholder="A short description of the recipe" />
         </div>
-      )}
+        {textField('tags', 'Tags', 'Comma-separated, e.g. Italian, dinner, pasta, weeknight')}
+      </fieldset>
 
-      {showSectionContent && (
-        <>
-          <ListFieldEditor
-            label="Ingredients"
-            name="ingredients"
-            items={formData.ingredients}
-            parse={parseIngredients}
-            placeholder="e.g., 2 cups flour"
-            pastePlaceholder={'2 cups all-purpose flour\n1 tsp kosher salt\n3 tablespoons butter, melted'}
-            pasteHint={
-              hasSections
-                ? 'One ingredient per line. If it all arrives on one line, quantities and measures are used to split it.'
-                : 'One ingredient per line. If it all arrives on one line, quantities and measures are used to split it. A line like "For the Icing" or "Icing:" starts a new sub-recipe.'
-            }
-            addLabel="+ Add Ingredient"
-            hasSections={hasSections}
-            section={selectedSection}
-            onArrayChange={onArrayChange}
-            onAddArrayItem={onAddArrayItem}
-            onRemoveArrayItem={onRemoveArrayItem}
-            onSetArray={onSetArray}
-          />
-
-          <ListFieldEditor
-            label="Instructions"
-            name="instructions"
-            items={formData.instructions}
-            parse={parseInstructions}
-            placeholder="Step by step instructions"
-            pastePlaceholder={'1. Preheat the oven to 400 degrees.\n2. Mix the dry ingredients.\n3. Bake for 25 minutes.'}
-            pasteHint={
-              hasSections
-                ? 'One step per line. A single run-together block is split on numbered or bulleted list markers.'
-                : 'One step per line. A single run-together block is split on numbered or bulleted list markers. A line like "For the Icing" or "Icing:" starts a new sub-recipe.'
-            }
-            addLabel="+ Add Step"
-            multiline
-            hasSections={hasSections}
-            section={selectedSection}
-            onArrayChange={onArrayChange}
-            onAddArrayItem={onAddArrayItem}
-            onRemoveArrayItem={onRemoveArrayItem}
-            onSetArray={onSetArray}
-          />
-        </>
-      )}
-
-      <div className="form-group">
-        <label>Photo</label>
+      <fieldset className="form-section">
+        <legend>Photo</legend>
         {existingPhoto && !removePhoto && (
-          <div style={{ marginBottom: '8px' }}>
-            <img src={existingPhoto.path} alt={existingPhoto.title} style={{ maxWidth: '200px', display: 'block', marginBottom: '4px' }} />
-            <label style={{ fontWeight: 'normal', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <input
-                type="checkbox"
-                checked={removePhoto}
-                onChange={(e) => onRemovePhotoChange(e.target.checked)}
-                style={{ width: 'auto' }}
-              />
+          <img src={existingPhoto.path} alt={existingPhoto.title} className="form-photo-preview" />
+        )}
+        {existingPhoto && onRemovePhotoChange && (
+          <div className="form-group">
+            <label className="checkbox-label">
+              <input type="checkbox" checked={removePhoto} onChange={(e) => onRemovePhotoChange(e.target.checked)} />
               Remove photo
             </label>
           </div>
         )}
-        <input
-          type="file"
-          accept="image/*,.heic,.heif,.avif,.tif,.tiff,.bmp"
-          onChange={(e) => onPhotoFileChange(e.target.files[0] || null)}
-        />
-      </div>
-
-      <div className="form-group">
-        <label>Photo Credit</label>
-        <input
-          type="text"
-          name="image_credit"
-          value={formData.image_credit}
-          onChange={onFieldChange}
-          placeholder="Photo credit"
-        />
-      </div>
-
-      {isNewRecipe && (
         <div className="form-group">
-          <label>Your Rating</label>
-          <StarRating rating={formData.rating} onChange={onRatingChange} />
-        </div>
-      )}
-
-      <NutritionFieldEditor
-        formData={formData}
-        onFieldChange={onFieldChange}
-        onApplyNutrition={onApplyNutrition}
-      />
-
-      {isNewRecipe && (
-        <div className="form-group">
-          <label>Your Notes</label>
-          <textarea
-            name="notes"
-            value={formData.notes}
-            onChange={onFieldChange}
-            placeholder="Tips, variations, or notes"
+          <label htmlFor={id('photo')}>{existingPhoto ? 'Replace with a new photo' : 'Add a photo'}</label>
+          <input
+            id={id('photo')}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,image/avif,.heic,.heif,.jxl,.tif,.tiff"
+            onChange={(e) => {
+              const file = e.target.files[0] || null;
+              setHasNewPhoto(!!file);
+              onPhotoFileChange(file);
+            }}
           />
-          <p className="auth-hint">Posted as your first comment. Others can add their own once the recipe is saved.</p>
         </div>
+        {(showingPhoto || formData.image_credit) && textField('image_credit', 'Photo Credit', 'Who took the photo')}
+      </fieldset>
+
+      <fieldset className="form-section">
+        <legend>Source</legend>
+        {textField('url', 'Web address', 'https://example.com/recipe', { type: 'url' })}
+        {textField('source_file', 'Source File', 'e.g., Cookbook.pdf')}
+      </fieldset>
+
+      {isNewRecipe && (
+        <fieldset className="form-section">
+          <legend>Your take</legend>
+          <div className="form-group">
+            <label>Your Rating</label>
+            <StarRating rating={formData.rating} onChange={handleRatingChange} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={id('notes')}>Your Notes</label>
+            <textarea id={id('notes')} name="notes" value={formData.notes} onChange={onFieldChange} placeholder="Tips, variations, or notes" />
+            <p className="auth-hint">Posted as your first comment. Others can add their own once the recipe is saved.</p>
+          </div>
+        </fieldset>
       )}
 
-      <div className="form-group">
-        <label>URL</label>
-        <input
-          type="url"
-          name="url"
-          value={formData.url}
-          onChange={onFieldChange}
-          placeholder="https://example.com/recipe"
-        />
-      </div>
+      {/* Rarely needed, so tucked away unless the recipe already has some. */}
+      <details className="form-section form-details" open={hasNutrition || undefined}>
+        <summary>Nutrition (optional)</summary>
+        <NutritionFieldEditor formData={formData} onFieldChange={onFieldChange} onApplyNutrition={handleApplyNutrition} />
+      </details>
     </>
   );
 }

@@ -29,7 +29,8 @@ function createRecipesRouter({ db, uploadsDir }) {
   // Shared by the multipart upload and the photo-from-url path. The database is
   // updated first, and the old file is removed only after that succeeded, so a
   // failure can never leave a recipe pointing at a missing photo.
-  async function applyRecipePhoto(recipeId, imagePath, imageCredit) {
+  async function applyRecipePhoto(recipeId, imagePath, rawCredit) {
+    const imageCredit = typeof rawCredit === 'string' ? rawCredit.trim() : '';
     const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [recipeId]);
     if (!existing) {
       unlinkPhoto(imagePath);
@@ -190,8 +191,17 @@ function createRecipesRouter({ db, uploadsDir }) {
 
   // ---- photos ----
 
+  // Checked before the photo is processed, so a bad credit never leaves a file behind.
+  const checkCredit = (credit) => {
+    if (credit !== undefined && credit !== null && typeof credit !== 'string') throw new HttpError(400, 'The photo credit must be text');
+    if (typeof credit === 'string' && credit.trim().length > svc.MAX_IMAGE_CREDIT_LENGTH) {
+      throw new HttpError(400, `The photo credit must be ${svc.MAX_IMAGE_CREDIT_LENGTH} characters or fewer`);
+    }
+  };
+
   router.post('/recipes/:id/photo', requireEditor, upload.single('photo'), asyncHandler(async (req, res) => {
     if (!req.file) throw new HttpError(400, 'No photo file provided');
+    checkCredit(req.body.image_credit);
     let filename;
     try {
       filename = await saveResizedPhoto(req.file.buffer, uploadsDir, req.recipe.id);
@@ -208,6 +218,7 @@ function createRecipesRouter({ db, uploadsDir }) {
   router.post('/recipes/:id/photo-from-url', requireEditor, asyncHandler(async (req, res) => {
     const { url, credit } = req.body || {};
     if (!url || typeof url !== 'string') throw new HttpError(400, 'No image URL provided');
+    checkCredit(credit);
 
     let response;
     try {

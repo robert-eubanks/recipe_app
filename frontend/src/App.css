@@ -200,59 +200,25 @@
   margin-bottom: 4px;
 }
 
-/* Section picker (shared between Ingredients and Instructions) */
-.section-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
-}
+/* Form layout: grouped fieldsets, stacked sub-recipe sections, list rows */
+.form-section { border: none; border-top: 1px solid #eee; margin: 24px 0 0; padding: 16px 0 0; }
+.form-section > legend { font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 700; padding: 0 8px 0 0; color: #222; }
+.form-details > summary { font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 700; cursor: pointer; margin-bottom: 12px; color: #222; }
+.checkbox-label { font-weight: normal !important; display: flex !important; align-items: center; gap: 6px; cursor: pointer; }
+.checkbox-label input { width: auto; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.section-list-item {
-  width: 100%;
-  text-align: left;
-  padding: 10px 12px;
-  border: 1px solid #eee;
-  border-radius: 6px;
-  background: white;
-  color: #333;
-  font-size: 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
+.section-block { border: 1px solid #e6dcd8; border-left: 3px solid #9c4a3c; border-radius: 6px; padding: 12px 14px; margin-bottom: 16px; background: #fffdfc; }
+.section-block-header { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.section-name-input { flex: 1; font-size: 16px; font-weight: 600; }
+.section-list-empty { font-size: 13px; color: #999; margin: 4px 0 12px; }
+.form-section > .btn { width: auto; }
 
-.section-list-item:hover {
-  background-color: #f5f5f5;
-  border-color: #ddd;
-}
-
-.section-list-item.active {
-  background-color: #f7f0ee;
-  border-color: #eee;
-  border-left: 3px solid #9c4a3c;
-  font-weight: 600;
-}
-
-.section-list-empty {
-  font-size: 13px;
-  color: #999;
-  margin: 4px 0;
-}
-
-.section-list-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.section-list-actions .btn {
-  width: auto;
-}
-
-.section-divider {
-  border: none;
-  border-top: 1px solid #ddd;
-  margin: 20px 0;
-}
+.list-row { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+.list-row .btn-small { margin-right: 0; min-width: 30px; padding: 6px 8px; }
+.list-row .btn-small:disabled { opacity: 0.35; cursor: default; }
+.list-row-number { min-width: 22px; padding-top: 9px; color: #888; font-size: 13px; text-align: right; }
+.form-photo-preview { max-width: 200px; display: block; margin-bottom: 8px; border-radius: 4px; }
 
 .paste-actions {
   display: flex;
@@ -380,13 +346,15 @@
 .recipe-actions {
   display: flex;
   gap: 8px;
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid #eee;
+  margin-bottom: 16px;
 }
 
 .recipe-actions button {
-  flex: 1;
+  width: auto;
+}
+
+.recipe-actions-delete {
+  margin-left: auto;
 }
 
 /* Search */
@@ -404,8 +372,13 @@
     width: 100%;
     border-right: none;
     border-bottom: 1px solid #eee;
-    max-height: 40%;
+    padding: 8px 16px;
+    max-height: 60%;
   }
+  .sidebar .sidebar-toggle { display: flex; }
+  .sidebar:not(.sidebar-open) nav { display: none; }
+  .main-content { padding: 16px; }
+  .header-actions { order: 2; }
 
   .form-row {
     grid-template-columns: 1fr;
@@ -416,7 +389,7 @@
   }
 
   .recipe-actions {
-    flex-direction: column;
+    flex-wrap: wrap;
   }
 }
 
@@ -450,8 +423,11 @@
 .search-input { flex: 1; padding: 9px 12px; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
 .search-container .btn { width: auto; }
 .header-menu { position: relative; margin-left: auto; }
-.gear-button { background: none; border: 1px solid #444; border-radius: 4px; color: white; font-size: 22px; line-height: 1; padding: 6px 10px; cursor: pointer; }
-.gear-button:hover { background: #2a2a2a; }
+.header-actions { display: flex; gap: 8px; margin-left: auto; }
+.header-action { background: none; border: 1px solid #444; border-radius: 4px; color: white; font-size: 14px; line-height: 1; padding: 9px 12px; cursor: pointer; white-space: nowrap; }
+.header-action:hover { background: #2a2a2a; }
+.header-action-primary { background: #9c4a3c; border-color: #9c4a3c; }
+.header-action-primary:hover { background: #853e32; }
 .header-menu-popup { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 180px; background: white; border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; overflow: hidden; }
 .header-menu-popup button { background: none; border: none; text-align: left; padding: 10px 14px; font-size: 14px; color: #333; cursor: pointer; }
 .header-menu-popup button:hover { background: #f5f5f5; }
@@ -508,7 +484,7 @@
 .login-card .auth-link { background: none; color: #9c4a3c; text-decoration: underline; font-size: 14px; padding: 4px; }
 .login-card input[readonly] { background: #f5f5f5; color: #555; }
 
-/* Account menu (right of the gear) */
+/* Account menu (right of Add recipe / Import) */
 .header-menu.account-menu { margin-left: 8px; }
 .user-button { background: none; border: 1px solid #444; border-radius: 4px; color: white; font-size: 14px; line-height: 1; padding: 9px 12px; cursor: pointer; max-width: 160px; display: inline-flex; align-items: center; gap: 6px; }
 .user-button:hover { background: #2a2a2a; }
@@ -589,3 +565,12 @@
 .index-entry:hover { background: #f5f5f5; }
 .index-entry-title { text-decoration: underline; text-decoration-color: #ddd; }
 .index-entry-category { color: #999; font-size: 12px; white-space: nowrap; align-self: center; }
+
+/* Browse lists: heading with a sort control, and the "see all" link under Recently added */
+.browse-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.browse-header .browse-heading { margin: 0; }
+.sort-control { font-size: 14px; color: #555; display: flex; align-items: center; gap: 6px; }
+.sort-control select { width: auto; padding: 6px 8px; }
+.show-all { width: auto; margin-top: 20px; }
+.sidebar-link-muted { color: #777; font-style: italic; }
+.sidebar-toggle { display: none; width: 100%; justify-content: space-between; align-items: center; background: none; border: none; padding: 8px 0; font-size: 15px; font-weight: 600; color: #333; cursor: pointer; }

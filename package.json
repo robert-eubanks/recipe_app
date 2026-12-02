@@ -19,5 +19,8 @@
     "express"
   ],
   "author": "Robert",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  }
 }

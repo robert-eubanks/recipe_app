@@ -1,5 +1,6 @@
 const express = require('express');
 const { HttpError, asyncHandler } = require('../errors');
+const { requireAdmin } = require('../auth/middleware');
 
 function createCategoriesRouter({ db }) {
   const router = express.Router();
@@ -8,7 +9,7 @@ function createCategoriesRouter({ db }) {
     res.json(await db.all('SELECT * FROM categories ORDER BY name'));
   }));
 
-  router.post('/categories', asyncHandler(async (req, res) => {
+  router.post('/categories', requireAdmin, asyncHandler(async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
     if (!name) throw new HttpError(400, 'Category name is required');
     if (name.length > 50) throw new HttpError(400, 'Category name must be 50 characters or fewer');
