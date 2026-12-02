@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { act } from 'react';
 import axios from 'axios';
 import App from './App';
 import { mount, click, type, submit, flush, byText } from './testUtils';
@@ -51,6 +51,7 @@ const cardTitles = () =>
 afterEach(() => {
   if (view) view.unmount();
   vi.resetAllMocks();
+  localStorage.clear(); // the remembered sort order
 });
 
 test('header shows the new title and no subtitle', async () => {
@@ -92,20 +93,63 @@ test('"New & not cooked" shows only recent, never-cooked recipes', async () => {
   expect(titles).not.toContain('Ancient');
 });
 
-test('add and import live behind the gear menu, not the sidebar', async () => {
+test('Add recipe and Import are visible buttons in the header', async () => {
   await renderApp();
-  expect(byText(view.container.querySelector('.sidebar'), 'button', '+ Add Recipe')).toBeUndefined();
-  expect(view.container.querySelector('.header-menu-popup')).toBeNull();
-
-  click(view.container.querySelector('.gear-button'));
-  const popup = view.container.querySelector('.header-menu-popup');
-  expect(byText(popup, 'button', '+ Add Recipe')).toBeDefined();
-  expect(byText(popup, 'button', '⬇ Import Recipe')).toBeDefined();
-
-  click(byText(popup, 'button', '+ Add Recipe'));
-  expect(view.container.querySelector('.header-menu-popup')).toBeNull();
+  const header = view.container.querySelector('.app-header');
+  expect(byText(header, 'button', 'Import')).toBeDefined();
+  click(byText(header, 'button', '+ Add recipe'));
+  expect(window.location.pathname).toBe('/add');
   expect(view.container.querySelector('.browse-heading')).toBeNull();
   expect(view.container.querySelector('.main-content form')).not.toBeNull();
+});
+
+test('All recipes lists everything, sorted by name by default, and the sort can change', async () => {
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'All recipes'));
+  expect(view.container.querySelector('.browse-heading').textContent).toBe(`All recipes (${recipes.length})`);
+  expect(cardTitles()).toHaveLength(recipes.length);
+  expect(cardTitles()[0]).toBe('Ancient');
+
+  const select = view.container.querySelector('.sort-control select');
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  act(() => {
+    setter.call(select, 'newest');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(cardTitles()[0]).toBe('Fresh and new');
+});
+
+test('home links on to every recipe when there are more than it shows', async () => {
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  click(byText(view.container, 'button', `See all ${recipes.length} recipes`));
+  expect(window.location.pathname).toBe('/all');
+});
+
+test('recipes without a category get their own sidebar link', async () => {
+  const withLoose = [...recipes, { ...recipes[0], id: 30, title: 'Loose', category_id: null, category_name: null }];
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: withLoose });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    return Promise.resolve({ data: [] });
+  });
+  window.history.replaceState(null, '', '/');
+  view = mount(<App />);
+  await flush();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Uncategorized'));
+  expect(cardTitles()).toEqual(['Loose']);
+});
+
+test('on small screens the browse list opens and closes, and closes after choosing', async () => {
+  await renderApp();
+  const sidebar = view.container.querySelector('.sidebar');
+  const toggle = sidebar.querySelector('.sidebar-toggle');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  click(toggle);
+  expect(sidebar.classList.contains('sidebar-open')).toBe(true);
+  click(byText(sidebar, 'button', 'Soup'));
+  expect(sidebar.classList.contains('sidebar-open')).toBe(false);
 });
 
 test('header search calls the API and shows results in the grid', async () => {
@@ -203,4 +247,78 @@ test('the Index link in the left nav shows every recipe by name and by category'
   expect(window.location.pathname).toMatch(/^\/recipe\/\d+$/);
   click(byText(view.container, 'button', '← Back to list'));
   expect(window.location.pathname).toBe('/index');
+});
+
+// ---- unsaved changes ----
+
+const goHome = () => click(view.container.querySelector('.app-title'));
+
+test('leaving a half-written new recipe asks first; saying no stays on the form', async () => {
+  window.history.replaceState(null, '', '/add');
+  await renderApp();
+  type(view.container.querySelector('input[name="title"]'), 'Half a recipe');
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
+  goHome();
+  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(window.location.pathname).toBe('/add');
+  expect(view.container.querySelector('input[name="title"]').value).toBe('Half a recipe');
+
+  window.confirm.mockReturnValue(true);
+  goHome();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('the back button asks too, and saying no puts the address back', async () => {
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  click(byText(view.container, 'button', '+ Add recipe'));
+  type(view.container.querySelector('input[name="title"]'), 'Unsaved');
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
+  window.history.replaceState(null, '', '/'); // what pressing Back does to the address
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  await flush();
+  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(window.location.pathname).toBe('/add');
+  expect(view.container.querySelector('input[name="title"]').value).toBe('Unsaved');
+});
+
+test('an untouched form leaves without asking', async () => {
+  window.history.replaceState(null, '', '/add');
+  await renderApp();
+  vi.spyOn(window, 'confirm');
+  goHome();
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('after a successful add, moving on does not ask', async () => {
+  window.history.replaceState(null, '', '/add');
+  await renderApp();
+  axios.post.mockResolvedValue({ data: { id: 99 } });
+  vi.spyOn(window, 'confirm');
+  type(view.container.querySelector('input[name="title"]'), 'New dish');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('a failed edit stays open and shows the error', async () => {
+  const editable = { ...recipes[0], can_edit: true, rating_count: 0, title: 'Recipe 1' };
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: [editable, ...recipes.slice(1)] });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  window.history.replaceState(null, '', '/recipe/1');
+  view = mount(<App />);
+  await flush();
+  click(byText(view.container, 'button', 'Edit'));
+  type(view.container.querySelector('input[name="title"]'), 'Recipe 1, improved');
+  axios.put.mockRejectedValue({ response: { status: 400, data: { error: 'The source link must start with http:// or https://' } } });
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(view.container.querySelector('.error-message').textContent).toMatch(/source link/);
+  expect(view.container.querySelector('input[name="title"]').value).toBe('Recipe 1, improved');
 });

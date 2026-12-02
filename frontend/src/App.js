@@ -12,7 +12,7 @@ import AddCategory from './components/AddCategory';
 import ChangePassword from './components/ChangePassword';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
-import { useRoute, navigate, paths, isBrowseRoute } from './utils/router';
+import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
 
 const RECENT_COUNT = 10;
 const NEW_WINDOW_MONTHS = 2;
@@ -27,6 +27,25 @@ function isRecentlyAdded(recipe) {
   return addedAt(recipe) >= cutoff;
 }
 
+// How list pages are ordered; remembered per browser.
+const SORT_KEY = 'recipe-sort';
+const SORTS = {
+  name: { label: 'Name (A–Z)', compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) },
+  rating: {
+    label: 'Highest rated',
+    compare: (a, b) => (b.rating_avg || 0) - (a.rating_avg || 0) || (b.rating_count || 0) - (a.rating_count || 0) || SORTS.name.compare(a, b),
+  },
+  newest: { label: 'Newest first', compare: byNewest },
+};
+function readSortChoice() {
+  try {
+    const saved = localStorage.getItem(SORT_KEY);
+    return SORTS[saved] ? saved : 'name';
+  } catch {
+    return 'name';
+  }
+}
+
 function App() {
   const { user, logout } = useContext(AuthContext);
   const route = useRoute();
@@ -36,8 +55,9 @@ function App() {
   const [searchResults, setSearchResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef(null);
+  const errorRef = useRef(null);
+  const [browseOpen, setBrowseOpen] = useState(false); // the sidebar, on small screens
+  const [sortBy, setSortBy] = useState(readSortChoice);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef(null);
 
@@ -58,16 +78,25 @@ function App() {
     loadCategories();
   }, []);
 
-  // Close the gear and account menus on any click outside them
+  // A save button is usually at the bottom of a long form, so bring a new error into view.
   useEffect(() => {
-    if (!menuOpen && !accountOpen) return undefined;
+    if (error) errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [error]);
+
+  // Close the account menu on any click outside it
+  useEffect(() => {
+    if (!accountOpen) return undefined;
     const close = (e) => {
-      if (menuOpen && menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
-      if (accountOpen && accountRef.current && !accountRef.current.contains(e.target)) setAccountOpen(false);
+      if (accountRef.current && !accountRef.current.contains(e.target)) setAccountOpen(false);
     };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
-  }, [menuOpen, accountOpen]);
+  }, [accountOpen]);
+
+  const changeSort = (value) => {
+    setSortBy(value);
+    try { localStorage.setItem(SORT_KEY, value); } catch { /* storage unavailable: just this visit */ }
+  };
 
   const loadRecipes = async () => {
     try {
@@ -148,13 +177,14 @@ function App() {
   const photoFailureMessage = (err) => describeError(err, 'Recipe saved, but its photo was not added');
 
   const handleAddRecipe = async (recipeData, photoFile) => {
+    setError(null); // a repeated failure then shows (and scrolls to) its message again
     let res;
     try {
       res = await axios.post('/api/recipes', recipeData);
     } catch (err) {
       setError(describeError(err, "Couldn't add recipe"));
       console.error(err);
-      return;
+      return false;
     }
     let photoError = null;
     if (photoFile) {
@@ -165,19 +195,21 @@ function App() {
         console.error(err);
       }
     }
-    navigate(paths.home(), { replace: true });
+    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
     await loadRecipes();
     setError(photoError);
+    return true;
   };
 
   const handleImportedRecipe = async (recipeData, photoFile, sourceImage) => {
+    setError(null); // a repeated failure then shows (and scrolls to) its message again
     let res;
     try {
       res = await axios.post('/api/recipes', recipeData);
     } catch (err) {
       setError(describeError(err, "Couldn't save imported recipe"));
       console.error(err);
-      return;
+      return false;
     }
     let photoError = null;
     try {
@@ -193,18 +225,20 @@ function App() {
       photoError = photoFailureMessage(err);
       console.error(err);
     }
-    navigate(paths.home(), { replace: true });
+    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
     await loadRecipes();
     setError(photoError);
+    return true;
   };
 
   const handleUpdateRecipe = async (recipeData, photoFile) => {
+    setError(null); // a repeated failure then shows (and scrolls to) its message again
     try {
       await axios.put(`/api/recipes/${selectedRecipe.id}`, recipeData);
     } catch (err) {
       setError(describeError(err, "Couldn't update recipe"));
       console.error(err);
-      return;
+      return false;
     }
     let photoError = null;
     if (photoFile) {
@@ -218,6 +252,7 @@ function App() {
     // Stay on this recipe after saving; reloading the list refreshes it.
     await loadRecipes();
     setError(photoError);
+    return true;
   };
 
   // Saves your own rating, then shows the new average (which includes everyone's).
@@ -250,37 +285,56 @@ function App() {
   };
 
   const go = (path) => {
-    setMenuOpen(false);
     setAccountOpen(false);
+    setBrowseOpen(false);
     navigate(path);
   };
 
-  const { heading, gridRecipes, emptyMessage } = browseContent();
+  const { heading, gridRecipes, emptyMessage, sortable, footer } = browseContent();
 
   function browseContent() {
     if (route.name === 'search') {
       const results = searchResults || [];
       return { heading: `Search results (${results.length})`, gridRecipes: results, emptyMessage: 'No recipes match your search' };
     }
+    const sorted = (list) => [...list].sort(SORTS[sortBy].compare);
+    if (route.name === 'all') {
+      return { heading: `All recipes (${recipes.length})`, gridRecipes: sorted(recipes), emptyMessage: 'No recipes yet', sortable: true };
+    }
     if (route.name === 'category') {
       const name = categories.find((c) => c.id === route.categoryId)?.name || 'Category';
       return {
         heading: name,
-        gridRecipes: recipes.filter((r) => r.category_id === route.categoryId),
+        gridRecipes: sorted(recipes.filter((r) => r.category_id === route.categoryId)),
         emptyMessage: 'No recipes in this category yet',
+        sortable: true,
+      };
+    }
+    if (route.name === 'uncategorized') {
+      return {
+        heading: 'Uncategorized',
+        gridRecipes: sorted(recipes.filter((r) => !r.category_id)),
+        emptyMessage: 'Every recipe has a category',
+        sortable: true,
       };
     }
     if (route.name === 'new-uncooked') {
       return {
         heading: `Added in the last ${NEW_WINDOW_MONTHS} months, not yet cooked`,
-        gridRecipes: recipes.filter((r) => isRecentlyAdded(r) && !r.cook_count),
+        gridRecipes: sorted(recipes.filter((r) => isRecentlyAdded(r) && !r.cook_count)),
         emptyMessage: 'Nothing new waiting to be cooked',
+        sortable: true,
       };
     }
     return {
       heading: 'Recently added',
       gridRecipes: [...recipes].sort(byNewest).slice(0, RECENT_COUNT),
-      emptyMessage: 'No recipes yet. Use the gear icon to add one.',
+      emptyMessage: 'No recipes yet. Use "+ Add recipe" at the top to add one.',
+      footer: recipes.length > RECENT_COUNT && (
+        <button type="button" className="btn btn-secondary show-all" onClick={() => go(paths.all())}>
+          See all {recipes.length} recipes
+        </button>
+      ),
     };
   }
 
@@ -303,23 +357,13 @@ function App() {
           initialQuery={route.name === 'search' ? route.q : ''}
         />
 
-        <div className="header-menu" ref={menuRef}>
-          <button
-            type="button"
-            className="gear-button"
-            aria-label="Add or import recipes"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            ⚙
+        <div className="header-actions">
+          <button type="button" className="header-action header-action-primary" onClick={() => go(paths.add())}>
+            + Add recipe
           </button>
-          {menuOpen && (
-            <div className="header-menu-popup" role="menu">
-              <button type="button" role="menuitem" onClick={() => go(paths.add())}>+ Add Recipe</button>
-              <button type="button" role="menuitem" onClick={() => go(paths.import())}>⬇ Import Recipe</button>
-            </div>
-          )}
+          <button type="button" className="header-action" onClick={() => go(paths.import())}>
+            Import
+          </button>
         </div>
 
         <div className="header-menu account-menu" ref={accountRef}>
@@ -339,15 +383,33 @@ function App() {
                 <button type="button" role="menuitem" onClick={() => go(paths.people())}>Manage people</button>
               )}
               <button type="button" role="menuitem" onClick={() => go(paths.password())}>Change password</button>
-              <button type="button" role="menuitem" onClick={logout}>Log out</button>
+              <button type="button" role="menuitem" onClick={() => { if (confirmLeave()) logout(); }}>Log out</button>
             </div>
           )}
         </div>
       </header>
 
       <div className="app-container">
-        <aside className="sidebar">
-          <nav aria-label="Browse recipes">
+        <aside className={`sidebar ${browseOpen ? 'sidebar-open' : ''}`}>
+          {/* Only shown on small screens, where the list would otherwise push the recipes down. */}
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-expanded={browseOpen}
+            aria-controls="browse-nav"
+            onClick={() => setBrowseOpen((open) => !open)}
+          >
+            Browse recipes <span aria-hidden="true">{browseOpen ? '▴' : '▾'}</span>
+          </button>
+          <nav id="browse-nav" aria-label="Browse recipes">
+            <button
+              type="button"
+              className={`sidebar-link ${route.name === 'all' ? 'active' : ''}`}
+              onClick={() => go(paths.all())}
+            >
+              All recipes
+            </button>
+
             <button
               type="button"
               className={`sidebar-link ${route.name === 'new-uncooked' ? 'active' : ''}`}
@@ -375,12 +437,21 @@ function App() {
                 {cat.name}
               </button>
             ))}
+            {recipes.some((r) => !r.category_id) && (
+              <button
+                type="button"
+                className={`sidebar-link sidebar-link-muted ${route.name === 'uncategorized' ? 'active' : ''}`}
+                onClick={() => go(paths.uncategorized())}
+              >
+                Uncategorized
+              </button>
+            )}
             {isAdmin && <AddCategory onAdd={handleAddCategory} />}
           </nav>
         </aside>
 
         <main className="main-content">
-          {error && <div className="error-message">{error}</div>}
+          {error && <div className="error-message" role="alert" ref={errorRef}>{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 
           {screen === 'password' ? (
@@ -422,8 +493,19 @@ function App() {
             </section>
           ) : (
             <section>
-              <h2 className="browse-heading">{heading}</h2>
+              <div className="browse-header">
+                <h2 className="browse-heading">{heading}</h2>
+                {sortable && gridRecipes.length > 1 && (
+                  <label className="sort-control">
+                    Sort by{' '}
+                    <select value={sortBy} onChange={(e) => changeSort(e.target.value)}>
+                      {Object.entries(SORTS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
               <RecipeGrid recipes={gridRecipes} onSelectRecipe={handleSelectRecipe} emptyMessage={emptyMessage} />
+              {footer}
             </section>
           )}
         </main>

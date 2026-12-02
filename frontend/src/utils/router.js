@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 export const paths = {
   home: () => '/',
+  all: () => '/all',
+  uncategorized: () => '/uncategorized',
   newUncooked: () => '/new-uncooked',
   index: () => '/index',
   category: (id) => `/category/${id}`,
@@ -22,6 +24,8 @@ export function parseRoute(pathname, search = '') {
   let m;
   if ((m = path.match(/^\/recipe\/(\d+)$/))) return { name: 'recipe', recipeId: Number(m[1]) };
   if ((m = path.match(/^\/category\/(\d+)$/))) return { name: 'category', categoryId: Number(m[1]) };
+  if (path === '/all') return { name: 'all' };
+  if (path === '/uncategorized') return { name: 'uncategorized' };
   if (path === '/new-uncooked') return { name: 'new-uncooked' };
   if (path === '/index') return { name: 'index' };
   if (path === '/search') return { name: 'search', q: new URLSearchParams(search).get('q') || '' };
@@ -33,29 +37,75 @@ export function parseRoute(pathname, search = '') {
 }
 
 // Routes that show a list of recipes. "Back" and "Cancel" return to the last one.
-export const isBrowseRoute = (route) => ['home', 'category', 'new-uncooked', 'index', 'search'].includes(route.name);
+export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'index', 'search'].includes(route.name);
 
 const listeners = new Set();
+const read = () => window.location.pathname + window.location.search;
 
-export function navigate(path, { replace = false } = {}) {
-  if (path === window.location.pathname + window.location.search) return;
+// ---- Unsaved changes ----
+// A form with unsaved changes registers itself (see useLeaveGuard). Leaving the
+// screen, whether by a link, the back button, or closing or reloading the tab,
+// then asks first.
+export const LEAVE_MESSAGE = 'You have unsaved changes. Leave without saving?';
+const guards = new Set();
+const hasUnsavedChanges = () => guards.size > 0;
+export const confirmLeave = () => !hasUnsavedChanges() || window.confirm(LEAVE_MESSAGE);
+
+export function useLeaveGuard(active) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const token = {};
+    guards.add(token);
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = ''; // older browsers need this to show their prompt
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      guards.delete(token);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [active]);
+}
+
+let current = null; // the address on screen, to restore when leaving is cancelled
+
+// `force` skips the unsaved-changes question, for moving on after a successful save.
+export function navigate(path, { replace = false, force = false } = {}) {
+  if (path === read()) return;
+  if (!force && !confirmLeave()) return;
   if (replace) window.history.replaceState(window.history.state, '', path);
   else window.history.pushState(null, '', path);
+  current = path;
   listeners.forEach((notify) => notify());
 }
 
-const read = () => window.location.pathname + window.location.search;
+// Back/forward has already changed the address by the time we hear about it,
+// so cancelling puts the old address back.
+let popInstalled = false;
+function installPopHandler() {
+  if (popInstalled) return;
+  popInstalled = true;
+  current = read();
+  window.addEventListener('popstate', () => {
+    if (!confirmLeave()) {
+      window.history.pushState(null, '', current);
+      return;
+    }
+    current = read();
+    listeners.forEach((notify) => notify());
+  });
+}
 
 // Returns the current route, and re-renders when it changes (links or back/forward).
 export function useRoute() {
   const [location, setLocation] = useState(read);
   useEffect(() => {
+    installPopHandler();
     const update = () => setLocation(read());
-    window.addEventListener('popstate', update);
     listeners.add(update);
     update(); // the address may have changed between the first render and now
     return () => {
-      window.removeEventListener('popstate', update);
       listeners.delete(update);
     };
   }, []);

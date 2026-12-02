@@ -10,228 +10,208 @@ let root;
 let latestFormData;
 let latestHasSections;
 
-function Harness({ isNewRecipe = false }) {
-  const {
-    formData,
-    hasSections,
-    handleInputChange,
-    handleArrayChange,
-    handleAddArrayItem,
-    handleRemoveArrayItem,
-    handleSetArray,
-    handleAddSection,
-    handleRenameSection,
-    handleRemoveSection,
-    handleToggleSections,
-    handleApplyNutrition,
-    handleRatingChange,
-  } = useRecipeFormState();
-  latestFormData = formData;
-  latestHasSections = hasSections;
-  return (
-    <RecipeFormFields
-      formData={formData}
-      categories={[]}
-      onFieldChange={handleInputChange}
-      onArrayChange={handleArrayChange}
-      onAddArrayItem={handleAddArrayItem}
-      onRemoveArrayItem={handleRemoveArrayItem}
-      onSetArray={handleSetArray}
-      hasSections={hasSections}
-      onToggleSections={handleToggleSections}
-      onAddSection={handleAddSection}
-      onRenameSection={handleRenameSection}
-      onRemoveSection={handleRemoveSection}
-      onApplyNutrition={handleApplyNutrition}
-      onRatingChange={handleRatingChange}
-      onPhotoFileChange={() => {}}
-      isNewRecipe={isNewRecipe}
-    />
-  );
+function Harness({ isNewRecipe = false, recipe }) {
+  const form = useRecipeFormState(recipe);
+  latestFormData = form.formData;
+  latestHasSections = form.hasSections;
+  return <RecipeFormFields form={form} categories={[]} onPhotoFileChange={() => {}} isNewRecipe={isNewRecipe} />;
 }
 
-const byText = (text) =>
-  Array.from(container.querySelectorAll('button')).find((b) => b.textContent.trim() === text);
-
+const render = (props = {}) => act(() => { root.render(<Harness {...props} />); });
+// The form takes its starting values once, so a different recipe needs a fresh mount.
+const remount = (props) => {
+  act(() => root.unmount());
+  act(() => { root = createRoot(container); });
+  render(props);
+};
+const byText = (text) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent.trim() === text);
 const click = (el) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-
+const keyDown = (el, key) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+const blur = (el) => act(() => { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
 const typeInto = (el, value) => act(() => {
   const tag = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement : window.HTMLInputElement;
-  const setter = Object.getOwnPropertyDescriptor(tag.prototype, 'value').set;
-  setter.call(el, value);
+  Object.getOwnPropertyDescriptor(tag.prototype, 'value').set.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
-// ListFieldEditor renders <div className="form-group"><label>{label}</label>...
-const editorFor = (labelText) =>
-  Array.from(container.querySelectorAll('.form-group')).find((el) => {
-    const label = el.firstElementChild;
-    return label && label.tagName === 'LABEL' && label.textContent === labelText;
-  });
-
-const sectionsCheckbox = () => container.querySelector('input[type="checkbox"]');
-const sectionNameInput = () =>
-  Array.from(container.querySelectorAll('.form-group')).find(
-    (el) => el.firstElementChild?.textContent === 'Section Name'
-  )?.querySelector('input[type="text"]');
-const sectionButtons = () => Array.from(container.querySelectorAll('.section-list-item'));
-const activeSectionButton = () => container.querySelector('.section-list-item.active');
+// Each ListFieldEditor is a .form-group whose first child is its label.
+const editors = (labelText, scope = container) =>
+  Array.from(scope.querySelectorAll('.form-group')).filter((el) => el.firstElementChild?.tagName === 'LABEL' && el.firstElementChild.textContent === labelText);
+const sectionsCheckbox = () => container.querySelector('.checkbox-label input[type="checkbox"]');
+const blocks = () => Array.from(container.querySelectorAll('.section-block'));
+const blockNames = () => blocks().map((b) => b.querySelector('.section-name-input').value);
+const legends = () => Array.from(container.querySelectorAll('legend, summary')).map((el) => el.textContent);
 
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
-  act(() => { root = createRoot(container); root.render(<Harness />); });
+  act(() => { root = createRoot(container); });
+  render();
 });
 
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
 });
 
-test('the sections panel is hidden until the checkbox is checked, and both editors render flat', () => {
-  expect(container.querySelector('.section-list')).toBeNull();
-  expect(editorFor('Ingredients')).toBeTruthy();
-  expect(editorFor('Instructions')).toBeTruthy();
+// ---- order and labels ----
+
+test('the form reads in the order a recipe is written: title, then ingredients and steps, then details', () => {
+  const fields = Array.from(container.querySelectorAll('input[name], select[name], textarea[name]')).map((el) => el.name);
+  expect(fields.slice(0, 2)).toEqual(['title', 'category_id']);
+  expect(legends()).toEqual(['Ingredients & instructions', 'Time & servings', 'About this recipe', 'Photo', 'Source', 'Nutrition (optional)']);
+  expect(fields.indexOf('servings')).toBeLessThan(fields.indexOf('description'));
 });
 
-test('checking the box creates "Section 1" from existing content and selects it', () => {
+test('every labelled field is linked to its label', () => {
+  for (const name of ['title', 'category_id', 'servings', 'description', 'tags', 'url']) {
+    const input = container.querySelector(`[name="${name}"]`);
+    expect(container.querySelector(`label[for="${input.id}"]`), name).not.toBeNull();
+  }
+});
+
+test('nutrition is tucked away unless the recipe already has some', () => {
+  expect(container.querySelector('details.form-details').open).toBe(false);
+  remount({ recipe: { title: 'X', nutrition_calories: '300' } });
+  expect(container.querySelector('details.form-details').open).toBe(true);
+});
+
+test('the photo credit only appears once there is a photo or a credit', () => {
+  expect(container.querySelector('[name="image_credit"]')).toBeNull();
+  remount({ recipe: { title: 'X', image_credit: 'Jo' } });
+  expect(container.querySelector('[name="image_credit"]').value).toBe('Jo');
+});
+
+// ---- ingredient and step rows ----
+
+test('Enter in an ingredient starts a new line right below it, instead of submitting', () => {
+  remount({ recipe: { title: 'X', ingredients: ['flour', 'salt'] } });
+  const first = container.querySelector('input[aria-label="ingredient 1"]');
+  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  act(() => { first.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(true);
+  expect(latestFormData.ingredients.map((i) => i.text)).toEqual(['flour', '', 'salt']);
+  expect(document.activeElement).toBe(container.querySelector('input[aria-label="ingredient 2"]'));
+});
+
+test('rows move up and down, and the ends cannot move further', () => {
+  remount({ recipe: { title: 'X', ingredients: ['a', 'b', 'c'] } });
+  expect(container.querySelector('button[aria-label="Move ingredient 1 up"]').disabled).toBe(true);
+  expect(container.querySelector('button[aria-label="Move ingredient 3 down"]').disabled).toBe(true);
+  click(container.querySelector('button[aria-label="Move ingredient 3 up"]'));
+  expect(latestFormData.ingredients.map((i) => i.text)).toEqual(['a', 'c', 'b']);
+  click(container.querySelector('button[aria-label="Move ingredient 1 down"]'));
+  expect(latestFormData.ingredients.map((i) => i.text)).toEqual(['c', 'a', 'b']);
+});
+
+test('a step can be added between two others', () => {
+  remount({ recipe: { title: 'X', instructions: ['Mix.', 'Bake.'] } });
+  click(container.querySelector('button[aria-label="Add a step after step 1"]'));
+  expect(latestFormData.instructions.map((i) => i.text)).toEqual(['Mix.', '', 'Bake.']);
+});
+
+test('remove buttons say what they remove', () => {
+  remount({ recipe: { title: 'X', ingredients: ['a', 'b'] } });
+  click(container.querySelector('button[aria-label="Remove ingredient 1"]'));
+  expect(latestFormData.ingredients.map((i) => i.text)).toEqual(['b']);
+});
+
+// ---- sub-recipe sections, shown together ----
+
+test('without sections there is one Ingredients and one Instructions editor', () => {
+  expect(blocks()).toHaveLength(0);
+  expect(editors('Ingredients')).toHaveLength(1);
+  expect(editors('Instructions')).toHaveLength(1);
+});
+
+test('turning sections on puts existing content in "Section 1"', () => {
   click(sectionsCheckbox());
   expect(latestHasSections).toBe(true);
-
-  const buttons = sectionButtons();
-  expect(buttons.length).toBe(1);
-  expect(buttons[0].textContent).toBe('Section 1');
-  expect(buttons[0].classList.contains('active')).toBe(true);
-
-  expect(sectionNameInput().value).toBe('Section 1');
+  expect(blockNames()).toEqual(['Section 1']);
   expect(latestFormData.ingredients.every((i) => i.section === 'Section 1')).toBe(true);
   expect(latestFormData.instructions.every((i) => i.section === 'Section 1')).toBe(true);
 });
 
-test('there is exactly one Ingredients editor and one Instructions editor, regardless of how many sections exist', () => {
+test('every section is shown at once, each with its own ingredients and steps', () => {
   click(sectionsCheckbox());
-  click(byText('Add Section'));
-  click(byText('Add Section'));
-
-  expect(sectionButtons().length).toBe(3);
-  expect(container.querySelectorAll('.form-group').length).toBeGreaterThan(0);
-  expect(
-    Array.from(container.querySelectorAll('.form-group')).filter(
-      (el) => el.firstElementChild?.textContent === 'Ingredients'
-    ).length
-  ).toBe(1);
-  expect(
-    Array.from(container.querySelectorAll('.form-group')).filter(
-      (el) => el.firstElementChild?.textContent === 'Instructions'
-    ).length
-  ).toBe(1);
+  click(byText('+ Add Section'));
+  const [cake, icing] = blocks();
+  typeInto(editors('Ingredients', cake)[0].querySelector('input'), '2 cups flour');
+  typeInto(editors('Ingredients', icing)[0].querySelector('input'), '1 cup sugar');
+  expect(blockNames()).toEqual(['Section 1', 'Section 2']);
+  expect(editors('Ingredients', cake)[0].querySelector('input').value).toBe('2 cups flour');
+  expect(editors('Ingredients', icing)[0].querySelector('input').value).toBe('1 cup sugar');
+  expect(editors('Instructions', icing)).toHaveLength(1);
 });
 
-test('Add Section creates the next section and selects it, leaving the previous section\'s items alone', () => {
+test('adding an ingredient in one section leaves the others and the steps alone', () => {
   click(sectionsCheckbox());
-
-  const ingredientsInput = () => editorFor('Ingredients').querySelector('input[type="text"]');
-  typeInto(ingredientsInput(), '2 cups flour');
-  expect(latestFormData.ingredients).toEqual([{ text: '2 cups flour', section: 'Section 1' }]);
-
-  click(byText('Add Section'));
-  expect(activeSectionButton().textContent).toBe('Section 2');
-  // Section 2 is empty/new, so its own blank input is shown, not Section 1's flour.
-  expect(ingredientsInput().value).toBe('');
-
-  click(sectionButtons().find((b) => b.textContent === 'Section 1'));
-  expect(ingredientsInput().value).toBe('2 cups flour');
+  click(byText('+ Add Section'));
+  const [, second] = blocks();
+  click(Array.from(second.querySelectorAll('button')).find((b) => b.textContent === '+ Add Ingredient'));
+  expect(latestFormData.ingredients.map((i) => i.section)).toEqual(['Section 1', 'Section 2', 'Section 2']);
+  expect(latestFormData.instructions).toHaveLength(2);
 });
 
-test('adding an ingredient inside a section does not add a matching instruction row', () => {
+test('a section is renamed when you finish typing its name', () => {
   click(sectionsCheckbox());
-  click(byText('+ Add Ingredient'));
-  expect(latestFormData.ingredients.length).toBe(2);
-  expect(latestFormData.instructions.length).toBe(1);
-});
-
-test('the Section Name field renames the section everywhere it appears', () => {
-  click(sectionsCheckbox());
-  typeInto(sectionNameInput(), 'Cake');
-
-  expect(activeSectionButton().textContent).toBe('Cake');
+  const name = blocks()[0].querySelector('.section-name-input');
+  for (const partial of ['C', 'Ca', 'Cak', 'Cake']) typeInto(name, partial);
+  expect(latestFormData.ingredients[0].section).toBe('Section 1'); // not yet
+  blur(name);
+  expect(blockNames()).toEqual(['Cake']);
   expect(latestFormData.ingredients.every((i) => i.section === 'Cake')).toBe(true);
   expect(latestFormData.instructions.every((i) => i.section === 'Cake')).toBe(true);
 });
 
-test('renaming a non-first section keeps it selected through every keystroke, not jumping to Section 1', () => {
+test('a blank or duplicate section name is refused and the old name comes back', () => {
+  vi.spyOn(window, 'alert').mockImplementation(() => {});
   click(sectionsCheckbox());
-  click(byText('Add Section'));
-  expect(activeSectionButton().textContent).toBe('Section 2');
-
-  for (const partial of ['I', 'Ic', 'Ici', 'Icin', 'Icing']) {
-    typeInto(sectionNameInput(), partial);
-    expect(activeSectionButton().textContent).toBe(partial);
-    expect(sectionNameInput().value).toBe(partial);
-  }
-
-  expect(latestFormData.ingredients.some((i) => i.section === 'Icing')).toBe(true);
-  expect(latestFormData.ingredients.some((i) => i.section === 'Section 1')).toBe(true);
+  click(byText('+ Add Section'));
+  const second = () => blocks()[1].querySelector('.section-name-input');
+  typeInto(second(), '   ');
+  keyDown(second(), 'Enter');
+  expect(second().value).toBe('Section 2');
+  typeInto(second(), 'Section 1');
+  blur(second());
+  expect(window.alert).toHaveBeenCalled();
+  expect(blockNames()).toEqual(['Section 1', 'Section 2']);
 });
 
-test('Remove Section asks for confirmation first, and only removes on confirm', () => {
+test('removing a section asks first, and only removes on yes', () => {
   click(sectionsCheckbox());
-  click(byText('Add Section'));
-  expect(sectionButtons().length).toBe(2);
-
+  click(byText('+ Add Section'));
   const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  click(byText('Remove Section'));
+  click(blocks()[1].querySelector('.btn-danger.btn-small:not([aria-label])'));
   expect(confirmSpy).toHaveBeenCalled();
-  expect(sectionButtons().length).toBe(2);
-
+  expect(blocks()).toHaveLength(2);
   confirmSpy.mockReturnValue(true);
-  click(byText('Remove Section'));
-  expect(sectionButtons().length).toBe(1);
-
-  confirmSpy.mockRestore();
+  click(Array.from(blocks()[1].querySelectorAll('button')).find((b) => b.textContent === 'Remove section'));
+  expect(blockNames()).toEqual(['Section 1']);
 });
 
-test('removing the last section hides the editors until a new one is added', () => {
+test('turning sections off again shows every item from every section', () => {
   click(sectionsCheckbox());
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
-  click(byText('Remove Section'));
-
-  expect(sectionButtons().length).toBe(0);
-  expect(editorFor('Ingredients')).toBeFalsy();
-  expect(container.querySelector('.section-list-empty')).toBeTruthy();
-
-  click(byText('Add Section'));
-  expect(editorFor('Ingredients')).toBeTruthy();
-
-  window.confirm.mockRestore();
-});
-
-test('unchecking the box again shows every item from every section, nothing is lost', () => {
-  click(sectionsCheckbox());
-  const ingredientsInput = () => editorFor('Ingredients').querySelector('input[type="text"]');
-  typeInto(ingredientsInput(), '2 cups flour');
-  click(byText('Add Section'));
-  typeInto(ingredientsInput(), '1 cup powdered sugar');
-
+  click(byText('+ Add Section'));
+  typeInto(editors('Ingredients', blocks()[0])[0].querySelector('input'), '2 cups flour');
+  typeInto(editors('Ingredients', blocks()[1])[0].querySelector('input'), '1 cup powdered sugar');
   click(sectionsCheckbox());
   expect(latestHasSections).toBe(false);
-  const texts = Array.from(editorFor('Ingredients').querySelectorAll('input[type="text"]')).map((i) => i.value);
+  const texts = Array.from(editors('Ingredients')[0].querySelectorAll('input[type="text"]')).map((i) => i.value);
   expect(texts).toEqual(['2 cups flour', '1 cup powdered sugar']);
 });
 
-// Ratings and notes are per-person, so they are only asked for when adding a
-// recipe (they become the author's own rating and first comment).
+// ---- your own rating and notes (new recipes only) ----
+
 test('editing an existing recipe does not show a rating or notes field', () => {
-  expect(editorFor('Your Rating')).toBeUndefined();
-  expect(editorFor('Your Notes')).toBeUndefined();
   expect(container.querySelector('textarea[name="notes"]')).toBeNull();
   expect(container.querySelector('.star-rating')).toBeNull();
 });
 
 test('adding a recipe asks for your rating and your notes', () => {
-  act(() => { root.render(<Harness isNewRecipe />); });
-  expect(editorFor('Your Rating')).toBeTruthy();
+  render({ isNewRecipe: true });
   expect(container.querySelector('.star-rating')).not.toBeNull();
-  expect(editorFor('Your Notes')).toBeTruthy();
+  expect(container.querySelector('textarea[name="notes"]')).not.toBeNull();
   expect(container.textContent).toMatch(/Posted as your first comment/);
 });

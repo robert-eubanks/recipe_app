@@ -3,6 +3,7 @@ import axios from 'axios';
 import { describeError } from '../utils/errors';
 import RecipeFormFields from './RecipeFormFields';
 import { useRecipeFormState, buildRecipeFormData } from '../hooks/useRecipeFormState';
+import { useLeaveGuard } from '../utils/router';
 
 function hasUsableContent(recipe) {
   return !!(recipe && (recipe.title || (recipe.ingredients && recipe.ingredients.length) || (recipe.instructions && recipe.instructions.length)));
@@ -15,23 +16,9 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
   const [importResult, setImportResult] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const {
-    formData,
-    setFormData,
-    hasSections,
-    handleInputChange,
-    handleArrayChange,
-    handleAddArrayItem,
-    handleRemoveArrayItem,
-    handleSetArray,
-    handleAddSection,
-    handleRenameSection,
-    handleRemoveSection,
-    handleToggleSections,
-    handleApplyNutrition,
-    handleRatingChange,
-    cleanFormData,
-  } = useRecipeFormState();
+  const [saving, setSaving] = useState(false);
+  const form = useRecipeFormState();
+  const { formData, setFormData, cleanFormData } = form;
 
   const handleImportResponse = (result) => {
     setImportResult(result);
@@ -73,9 +60,18 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
     }
   };
 
-  const handleSave = (e) => {
+  // An imported draft being reviewed is unsaved work, even before any edits.
+  useLeaveGuard(mode === 'review');
+
+  const handleSave = async (e) => {
     e.preventDefault();
-    onSubmit(cleanFormData(), photoFile, importResult.image);
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onSubmit(cleanFormData(), photoFile, importResult.image);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const renderFeedback = () => (
@@ -100,43 +96,17 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
       <form onSubmit={handleSave} className="recipe-detail">
         <h2>Review Imported Recipe</h2>
         {renderFeedback()}
-
-        <div className="form-group">
-          <label>Title *</label>
-          <input
-            type="text"
-            name="title"
-            value={formData.title}
-            onChange={handleInputChange}
-            required
-            placeholder="Recipe name"
-          />
-        </div>
-
         <RecipeFormFields
-          formData={formData}
+          form={form}
           categories={categories}
-          onFieldChange={handleInputChange}
-          onArrayChange={handleArrayChange}
-          onAddArrayItem={handleAddArrayItem}
-          onRemoveArrayItem={handleRemoveArrayItem}
-          onSetArray={handleSetArray}
-          hasSections={hasSections}
-          onToggleSections={handleToggleSections}
-          onAddSection={handleAddSection}
-          onRenameSection={handleRenameSection}
-          onRemoveSection={handleRemoveSection}
-          onApplyNutrition={handleApplyNutrition}
-          onRatingChange={handleRatingChange}
           onPhotoFileChange={setPhotoFile}
-          showSourceFile
           isNewRecipe
           existingPhoto={importResult.image ? { path: importResult.image.url, title: formData.title } : null}
         />
 
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">Save Recipe</button>
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Recipe'}</button>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
         </div>
       </form>
     );
