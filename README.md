@@ -168,7 +168,7 @@ The database file (`recipes.db`) is automatically created in the backend directo
 
 1. Edit `backend/server.js`
 2. Add route handlers as needed
-3. Backend auto-restarts with nodemon
+3. The backend restarts by itself when a file changes (`npm run dev` uses `node --watch`)
 
 ### Database Schema Changes
 
@@ -366,6 +366,12 @@ makes local development work with no email setup.
   Writes that touch several tables use `db.transaction(...)`.
 - Continuous integration (`.github/workflows/ci.yml`) runs both test suites and the
   production build on every push and pull request.
+- `backend/package.json` overrides `tar` to 8.x, because `sqlite3` still asks for 7.x,
+  which has unpatched security advisories. This is safe as long as `sqlite3` installs
+  from its prebuilt binary, which it does on macOS and on Linux (Intel and ARM). If
+  it ever has to build from source (offline, or an unusual platform), its build
+  script expects tar 7 and can fail on macOS; remove the override for that install.
+  Drop the override once a `sqlite3` release accepts tar 8.
 
 ## Docker
 
