@@ -51,7 +51,7 @@ recipe-app/
 
 ### Prerequisites
 
-- Node.js 14+ and npm
+- Node.js 24 (see `.nvmrc`) and npm 12
 
 ### Setup
 
