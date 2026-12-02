@@ -32,3 +32,6 @@ frontend/.env.production.local
 
 # Local data exports for deployment
 deploy-export/
+
+# Personal Claude Code settings
+.claude/settings.local.json
