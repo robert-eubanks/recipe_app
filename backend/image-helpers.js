@@ -2,13 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 const heicConvert = require('heic-convert');
-const bmp = require('bmp-js');
 
 const MAX_WIDTH = 1600;
 const JPEG_QUALITY = 85;
 
 const UNREADABLE_MESSAGE =
-  "Couldn't read that file as an image. Supported types: JPEG, PNG, WebP, GIF, TIFF, AVIF, HEIC/HEIF, JPEG XL and BMP";
+  "Couldn't read that file as an image. Supported types: JPEG, PNG, WebP, GIF, TIFF, AVIF, HEIC/HEIF and JPEG XL";
 
 class UnreadableImageError extends Error {
   constructor(message = UNREADABLE_MESSAGE) {
@@ -54,16 +53,19 @@ function getJxlDecoder() {
   return jxlDecoder;
 }
 
+// BMP is not supported (its only decoder was an unmaintained library, and phones
+// and cameras never produce it). Recognised only to say so plainly.
 function looksLikeBmp(buffer) {
   return buffer.length > 26 && buffer[0] === 0x42 && buffer[1] === 0x4d;
 }
+const BMP_MESSAGE = 'BMP images are not supported. Please save it as a JPEG or PNG and try again';
 
 
 // ---- size checks for the fallback decoders ----
 // sharp refuses absurd dimensions on its own, but the WebAssembly/pure-JS
 // fallbacks decode first and ask questions later: a few kilobytes can declare a
 // picture that needs gigabytes. Read the declared size from the header first.
-const MAX_FALLBACK_PIXELS = { heif: 50e6, jxl: 25e6, bmp: 25e6 };
+const MAX_FALLBACK_PIXELS = { heif: 50e6, jxl: 25e6 };
 
 class ImageTooLargeError extends UnreadableImageError {
   constructor(pixels) {
@@ -79,10 +81,6 @@ function heifPixels(buffer) {
     max = Math.max(max, buffer.readUInt32BE(i + 8) * buffer.readUInt32BE(i + 12));
   }
   return max || null;
-}
-
-function bmpPixels(buffer) {
-  return Math.abs(buffer.readInt32LE(18)) * Math.abs(buffer.readInt32LE(22));
 }
 
 // JPEG XL: the codestream starts with a size header, read here LSB-first.
@@ -123,7 +121,7 @@ function jxlPixels(buffer) {
 }
 
 function checkDeclaredSize(kind, buffer) {
-  const pixels = { heif: heifPixels, jxl: jxlPixels, bmp: bmpPixels }[kind](buffer);
+  const pixels = { heif: heifPixels, jxl: jxlPixels }[kind](buffer);
   if (!pixels) throw new UnreadableImageError();
   if (pixels > MAX_FALLBACK_PIXELS[kind]) throw new ImageTooLargeError(pixels);
 }
@@ -141,18 +139,6 @@ async function fallbackDecode(buffer) {
     const decode = await getJxlDecoder();
     const { width, height, data } = await decode(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
     return sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { raw: { width, height, channels: 4 } });
-  }
-  if (looksLikeBmp(buffer)) {
-    checkDeclaredSize('bmp', buffer);
-    const { width, height, data } = bmp.decode(buffer); // data is ABGR
-    const rgba = Buffer.alloc(width * height * 4);
-    for (let i = 0; i < data.length; i += 4) {
-      rgba[i] = data[i + 3]; // R
-      rgba[i + 1] = data[i + 2]; // G
-      rgba[i + 2] = data[i + 1]; // B
-      rgba[i + 3] = 255; // BMP alpha is unreliable; treat as opaque
-    }
-    return sharp(rgba, { raw: { width, height, channels: 4 } });
   }
   return null;
 }
@@ -178,6 +164,7 @@ async function renderJpeg(buffer) {
     return await encodeJpeg(direct);
   } catch (err) {
     if (err instanceof UnreadableImageError) throw err;
+    if (looksLikeBmp(buffer)) throw new UnreadableImageError(BMP_MESSAGE);
     let fallback = null;
     try {
       fallback = await fallbackDecode(buffer);

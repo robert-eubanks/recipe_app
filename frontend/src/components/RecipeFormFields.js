@@ -233,7 +233,7 @@ function RecipeFormFields({
           <input
             id={id('photo')}
             type="file"
-            accept="image/*,.heic,.heif,.avif,.tif,.tiff,.bmp"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,image/avif,.heic,.heif,.jxl,.tif,.tiff"
             onChange={(e) => {
               const file = e.target.files[0] || null;
               setHasNewPhoto(!!file);
