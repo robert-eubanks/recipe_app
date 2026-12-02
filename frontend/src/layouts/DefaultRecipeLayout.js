@@ -160,9 +160,13 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
       {recipe.url && (
         <div className="recipe-display-extra">
           <h2 className="recipe-display-section-header">Source</h2>
-          <a href={recipe.url} target="_blank" rel="noopener noreferrer" className="recipe-display-link">
-            {recipe.url}
-          </a>
+          {/^https?:\/\//i.test(recipe.url) ? (
+            <a href={recipe.url} target="_blank" rel="noopener noreferrer" className="recipe-display-link">
+              {recipe.url}
+            </a>
+          ) : (
+            <span className="recipe-display-link">{recipe.url}</span>
+          )}
         </div>
       )}
 

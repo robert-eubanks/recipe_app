@@ -58,6 +58,7 @@ function shapeRecipe(recipe, user) {
 const MAX_COMMENT_LENGTH = 5000;
 const MAX_ITEMS = 300;
 const MAX_TAGS = 30;
+const MAX_IMAGE_CREDIT_LENGTH = 300;
 
 // column -> max length. Everything here is optional text.
 const TEXT_FIELDS = {
@@ -123,6 +124,14 @@ async function cleanCategory(db, value) {
   return id;
 }
 
+const isWebUrl = (value) => {
+  try {
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+};
+
 // Returns only the fields that were sent, cleaned. `requireTitle` is for create.
 async function readRecipeFields(db, body, { requireTitle }) {
   const fields = {};
@@ -130,6 +139,9 @@ async function readRecipeFields(db, body, { requireTitle }) {
     const value = cleanText(field, body[field]);
     if (value !== undefined) fields[field] = value;
   }
+  // The source link is shown as a clickable link, so only web addresses are
+  // allowed (never javascript: or data: links).
+  if (fields.url && !isWebUrl(fields.url)) throw new HttpError(400, 'The source link must start with http:// or https://');
   if (requireTitle || fields.title !== undefined) {
     if (!fields.title) throw new HttpError(400, 'A recipe needs a title');
   }
@@ -183,6 +195,6 @@ const likePattern = (q) => `%${String(q).replace(/[\\%_]/g, '\\$&')}%`;
 
 module.exports = {
   OWNER_JOIN, recipeExtrasSql, attachDetails, shapeRecipe,
-  MAX_COMMENT_LENGTH, TEXT_FIELDS, readRecipeFields, validateRating, parseTags,
+  MAX_COMMENT_LENGTH, MAX_IMAGE_CREDIT_LENGTH, TEXT_FIELDS, isWebUrl, readRecipeFields, validateRating, parseTags,
   insertItems, replaceItems, setRecipeTags, likePattern,
 };

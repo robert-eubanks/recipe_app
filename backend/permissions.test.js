@@ -311,3 +311,44 @@ test('cook entries from before accounts can only be removed by an admin', async 
   assert.strictEqual((await alice.delete(`/api/cooks/${entryId}`)).status, 403);
   assert.strictEqual((await admin.delete(`/api/cooks/${entryId}`)).status, 200);
 });
+
+// ---- input that could be abused ----
+
+test('a recipe\'s source link must be a web address', async () => {
+  for (const url of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,hi', 'not a link']) {
+    const res = await alice.post('/api/recipes', recipeBody('Bad link', { url }));
+    assert.strictEqual(res.status, 400, url);
+    assert.match(res.body.error, /http/);
+  }
+  const id = await addRecipe(alice, 'Good link', { url: 'https://example.com/soup' });
+  assert.strictEqual((await alice.put(`/api/recipes/${id}`, { url: 'javascript:alert(1)' })).status, 400);
+  assert.strictEqual((await getRecipe(alice, id)).url, 'https://example.com/soup');
+});
+
+test('a photo credit has a length limit', async () => {
+  const id = await addRecipe(alice, 'Credited');
+  const res = await alice.post(`/api/recipes/${id}/photo-from-url`, { url: 'https://example.com/a.jpg', credit: 'x'.repeat(301) });
+  assert.strictEqual(res.status, 400);
+  assert.match(res.body.error, /credit/);
+});
+
+test('two admins demoting or disabling each other at once still leaves one admin', async () => {
+  for (const change of [{ role: 'user' }, { status: 'disabled' }]) {
+    const tag = change.role ? 'demote' : 'disable';
+    const dee = await signUp(`dee-${tag}@example.com`, `dee-${tag}`, 'admin');
+    const eve = await signUp(`eve-${tag}@example.com`, `eve-${tag}`, 'admin');
+    // Leave dee and eve as the only active admins.
+    const others = await server.sql(`SELECT id FROM users WHERE role = 'admin' AND username NOT IN ('dee-${tag}', 'eve-${tag}')`);
+    const [{ id: deeId }] = await server.sql(`SELECT id FROM users WHERE username = 'dee-${tag}'`);
+    const [{ id: eveId }] = await server.sql(`SELECT id FROM users WHERE username = 'eve-${tag}'`);
+    for (const { id } of others) await dee.patch(`/api/admin/users/${id}`, { role: 'user' });
+
+    const results = await Promise.all([dee.patch(`/api/admin/users/${eveId}`, change), eve.patch(`/api/admin/users/${deeId}`, change)]);
+    const [{ n }] = await server.sql("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'");
+    assert.strictEqual(n, 1, `${tag}: ${JSON.stringify(results.map((r) => [r.status, r.body.error]))}`);
+
+    // Put things back for the next round and later tests.
+    const survivor = results[0].status === 200 ? dee : eve;
+    for (const { id } of others) await survivor.patch(`/api/admin/users/${id}`, { role: 'admin' });
+  }
+});

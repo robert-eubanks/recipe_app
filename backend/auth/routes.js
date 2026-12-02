@@ -351,8 +351,22 @@ function createAdminRouter({ db, mailer, config }) {
         return res.status(400).json({ error: 'That person has not accepted their invitation yet' });
       }
 
-      if (role !== undefined) await db.run('UPDATE users SET role = ? WHERE id = ?', [role, user.id]);
-      if (status !== undefined) {
+      // Never leave the app without an active administrator. The check and the
+      // change are one statement, so two admins demoting each other at the same
+      // moment can't both succeed.
+      const LAST_ADMIN = "There must always be at least one active administrator";
+      const keepsAnAdmin = `(SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND id != ?) > 0`;
+      if (role === 'user' && user.role === 'admin') {
+        const r = await db.run(`UPDATE users SET role = 'user' WHERE id = ? AND ${keepsAnAdmin}`, [user.id, user.id]);
+        if (r.changes === 0) return res.status(400).json({ error: LAST_ADMIN });
+      } else if (role !== undefined) {
+        await db.run('UPDATE users SET role = ? WHERE id = ?', [role, user.id]);
+      }
+      if (status === 'disabled' && user.role === 'admin' && role !== 'user') {
+        const r = await db.run(`UPDATE users SET status = 'disabled' WHERE id = ? AND ${keepsAnAdmin}`, [user.id, user.id]);
+        if (r.changes === 0) return res.status(400).json({ error: LAST_ADMIN });
+        await svc.deleteUserSessions(db, user.id);
+      } else if (status !== undefined) {
         await db.run('UPDATE users SET status = ? WHERE id = ?', [status, user.id]);
         if (status === 'disabled') await svc.deleteUserSessions(db, user.id); // signs them out everywhere, immediately
       }
