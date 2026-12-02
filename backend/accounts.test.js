@@ -210,12 +210,17 @@ test('disabling an account signs them out at once and blocks sign-in', async () 
 
 test('forgot-password answers identically for known and unknown addresses', async () => {
   await makeUser('forgetful@example.com', 'forgetful');
-  const known = await createClient(server.base).post('/api/auth/forgot', { email: 'forgetful@example.com' });
+  const before = server.mailsTo('forgetful@example.com').length;
   const unknown = await createClient(server.base).post('/api/auth/forgot', { email: 'ghost@example.com' });
+  const known = await createClient(server.base).post('/api/auth/forgot', { email: 'forgetful@example.com' });
   assert.strictEqual(known.status, 200);
   assert.deepStrictEqual(known.body, unknown.body);
-  assert.strictEqual(server.mailsTo('ghost@example.com').length, 0);
+  // The email goes out after the reply (so timing can't reveal who has an
+  // account), so wait for it. The unknown address was asked about first, so
+  // by the time this arrives its lookup has had the same chance to send one.
+  await server.waitForMails('forgetful@example.com', before + 1);
   assert.ok(server.mailsTo('forgetful@example.com').some((m) => /Reset your/.test(m.subject)));
+  assert.strictEqual(server.mailsTo('ghost@example.com').length, 0);
 });
 
 test('a reset link sets a new password once, signs out every session, and is announced by email', async () => {
