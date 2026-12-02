@@ -127,9 +127,11 @@ test('a demoted admin loses the power to edit others\' recipes immediately', asy
   assert.strictEqual((await carol.put(`/api/recipes/${id}`, recipeBody('Carol again'))).status, 403);
 });
 
-test('any signed-in user can add a category', async () => {
-  const res = await bob.post('/api/categories', { name: 'Bob\'s Category' });
-  assert.strictEqual(res.status, 201);
+test('only administrators can add a category', async () => {
+  const denied = await bob.post('/api/categories', { name: 'Bob\'s Category' });
+  assert.strictEqual(denied.status, 403);
+  const ok = await admin.post('/api/categories', { name: 'Admin Category' });
+  assert.strictEqual(ok.status, 201);
 });
 
 // ---- ratings: one per person, shown as an average ----

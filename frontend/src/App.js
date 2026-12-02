@@ -375,7 +375,7 @@ function App() {
                 {cat.name}
               </button>
             ))}
-            <AddCategory onAdd={handleAddCategory} />
+            {isAdmin && <AddCategory onAdd={handleAddCategory} />}
           </nav>
         </aside>
 
