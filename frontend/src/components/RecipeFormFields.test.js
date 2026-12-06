@@ -60,7 +60,7 @@ afterEach(() => {
 test('the form reads in the order a recipe is written: title, then ingredients and steps, then details', () => {
   const fields = Array.from(container.querySelectorAll('input[name], select[name], textarea[name]')).map((el) => el.name);
   expect(fields.slice(0, 2)).toEqual(['title', 'category_id']);
-  expect(legends()).toEqual(['Ingredients & instructions', 'Time & servings', 'About this recipe', 'Photo', 'Source', 'Nutrition (optional)']);
+  expect(legends()).toEqual(['Ingredients & instructions', 'Tips', 'Time & servings', 'About this recipe', 'Photo', 'Source', 'Nutrition (optional)']);
   expect(fields.indexOf('servings')).toBeLessThan(fields.indexOf('description'));
 });
 

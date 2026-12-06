@@ -13,6 +13,7 @@ export const EMPTY_RECIPE_FORM_DATA = {
   subtitle: '',
   author: '',
   description: '',
+  tips: '',
   image_credit: '',
   rating: 0,
   tags: '',

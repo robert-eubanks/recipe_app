@@ -193,6 +193,15 @@ function RecipeFormFields({
       </fieldset>
 
       <fieldset className="form-section">
+        <legend>Tips</legend>
+        <div className="form-group">
+          <label htmlFor={id('tips')}>Tips (optional)</label>
+          <textarea id={id('tips')} name="tips" value={formData.tips} onChange={onFieldChange} placeholder="Variations, substitutions, things to watch for" />
+          <p className="auth-hint">Shown below the directions. Leave blank to hide this section.</p>
+        </div>
+      </fieldset>
+
+      <fieldset className="form-section">
         <legend>Time &amp; servings</legend>
         <div className="form-row">
           {textField('servings', 'Servings', '4 servings')}

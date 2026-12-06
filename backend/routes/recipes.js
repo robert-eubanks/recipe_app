@@ -182,6 +182,27 @@ function createRecipesRouter({ db, uploadsDir }) {
     res.json({ my_rating: value, ...summary });
   }));
 
+  // Adds or removes a recipe from the signed-in user's own recipe box. Any signed-in
+  // user can box any recipe. Recipes they added are always in their box.
+  router.put('/recipes/:id/box', asyncHandler(async (req, res) => {
+    const inBox = req.body?.in_box;
+    if (typeof inBox !== 'boolean') throw new HttpError(400, 'in_box must be true or false');
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) throw new HttpError(404, 'Recipe not found');
+
+    if (inBox) {
+      await db.run('INSERT OR IGNORE INTO recipe_box (user_id, recipe_id) VALUES (?, ?)', [req.user.id, recipe.id]);
+    } else {
+      await db.run('DELETE FROM recipe_box WHERE user_id = ? AND recipe_id = ?', [req.user.id, recipe.id]);
+    }
+    const row = await db.get(
+      `SELECT (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = ? AND user_id = ?) AS box_added,
+              CASE WHEN (SELECT owner_id FROM recipes WHERE id = ?) = ? THEN 1 ELSE 0 END AS owned`,
+      [recipe.id, req.user.id, recipe.id, req.user.id]
+    );
+    res.json({ box_added: row.box_added > 0, in_my_box: row.box_added > 0 || row.owned === 1 });
+  }));
+
   router.delete('/recipes/:id', requireEditor, asyncHandler(async (req, res) => {
     const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [req.recipe.id]);
     await db.run('DELETE FROM recipes WHERE id = ?', [req.recipe.id]);

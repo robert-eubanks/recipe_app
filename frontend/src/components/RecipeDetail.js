@@ -7,7 +7,7 @@ import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksChanged }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -90,6 +90,15 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onCooksC
       {/* At the top, where they're found without scrolling past comments and history. */}
       <div className="recipe-actions">
         <button type="button" className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
+        {/* Recipes you added are always in your box, so there is nothing to toggle. */}
+        {recipe.owned_by_me && <span className="recipe-box-note">In your recipe box (you added it)</span>}
+        {onToggleBox && !recipe.owned_by_me && (
+          recipe.box_added ? (
+            <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
+          ) : (
+            <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, true)}>Add to my recipe box</button>
+          )
+        )}
         {/* Only the person who added a recipe (or an admin) can change or delete it. */}
         {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
         {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
