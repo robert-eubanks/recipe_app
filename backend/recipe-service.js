@@ -63,7 +63,7 @@ const MAX_IMAGE_CREDIT_LENGTH = 300;
 // column -> max length. Everything here is optional text.
 const TEXT_FIELDS = {
   title: 300, servings: 100, prep_time: 100, cook_time: 100, total_time: 100, url: 2000, source_file: 500,
-  subtitle: 300, author: 200, description: 5000,
+  subtitle: 300, author: 200, description: 5000, tips: 5000,
   nutrition_calories: 50, nutrition_protein: 50, nutrition_fat: 50, nutrition_carbs: 50,
   nutrition_fiber: 50, nutrition_sugar: 50, nutrition_sodium: 50, nutrition_cholesterol: 50,
 };

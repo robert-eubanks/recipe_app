@@ -171,3 +171,15 @@ test('repeated wrong guesses from one address are blocked, even if the next one 
   for (let i = 0; i < 11; i++) await attacker.post('/api/auth/login', { identifier: 'alice', password: 'wrong password here' });
   assert.strictEqual((await attacker.post('/api/auth/login', { identifier: 'alice', password: PASSWORD })).status, 429, 'the guessing address is blocked');
 });
+
+// ---- tips ----
+
+test('tips are saved with the recipe, can be cleared, and are length-limited', async () => {
+  const id = (await alice.post('/api/recipes', body('Tipped', { tips: 'Use cold butter.\nChill the dough.' }))).body.id;
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).body.tips, 'Use cold butter.\nChill the dough.');
+  assert.strictEqual((await alice.put(`/api/recipes/${id}`, { tips: '   ' })).status, 200);
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).body.tips, null);
+  const tooLong = await alice.put(`/api/recipes/${id}`, { tips: 'x'.repeat(5001) });
+  assert.strictEqual(tooLong.status, 400);
+  assert.match(tooLong.body.error, /tips/i);
+});

@@ -215,3 +215,18 @@ test('Cancel with no changes closes without asking', async () => {
   expect(window.confirm).not.toHaveBeenCalled();
   expect(titleInput()).toBeNull();
 });
+
+test('tips show below the directions, one paragraph per line', async () => {
+  await render({}, { ...baseRecipe, tips: 'Use cold butter.\n\nChill the dough.' });
+  const tips = q('.recipe-display-tips');
+  expect(tips).not.toBeNull();
+  expect(tips.querySelector('h2').textContent).toBe('Tips');
+  expect([...tips.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Use cold butter.', 'Chill the dough.']);
+  expect(q('.recipe-display-columns').compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('no tips means no Tips section at all', async () => {
+  await render({}, { ...baseRecipe, tips: null });
+  expect(q('.recipe-display-tips')).toBeNull();
+  expect(view.container.textContent).not.toContain('Tips');
+});

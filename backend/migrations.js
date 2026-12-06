@@ -160,6 +160,11 @@ const v1 = async (conn) => {
   await addColumn(conn, 'cook_log', 'user_id INTEGER REFERENCES users(id)');
 };
 
-const MIGRATIONS = [{ version: 1, up: v1 }];
+// Optional free-text tips, shown below the directions on the recipe card.
+const v2 = async (conn) => {
+  await addColumn(conn, 'recipes', 'tips TEXT');
+};
+
+const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }];
 
 module.exports = { MIGRATIONS };

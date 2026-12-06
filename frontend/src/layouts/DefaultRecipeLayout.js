@@ -140,6 +140,15 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
         </div>
       </div>
 
+      {recipe.tips && (
+        <section className="recipe-display-tips">
+          <h2 className="recipe-display-section-header">Tips</h2>
+          {recipe.tips.split('\n').map((line) => line.trim()).filter(Boolean).map((line, i) => (
+            <p key={i} className="recipe-display-tips-text">{line}</p>
+          ))}
+        </section>
+      )}
+
       {hasNutrition && (
         <section className="recipe-display-nutrition">
           <h2 className="recipe-display-section-header">Nutrition</h2>
