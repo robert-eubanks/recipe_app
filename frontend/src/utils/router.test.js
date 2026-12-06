@@ -5,6 +5,7 @@ test('every path we build is understood when it comes back in', () => {
   expect(parseRoute('/category/3')).toEqual({ name: 'category', categoryId: 3 });
   expect(parseRoute('/new-uncooked')).toEqual({ name: 'new-uncooked' });
   expect(parseRoute('/add')).toEqual({ name: 'add' });
+  expect(parseRoute('/box')).toEqual({ name: 'box' });
   expect(parseRoute('/import')).toEqual({ name: 'import' });
   expect(parseRoute('/account/password')).toEqual({ name: 'password' });
   expect(parseRoute('/people')).toEqual({ name: 'people' });

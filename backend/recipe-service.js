@@ -4,14 +4,19 @@ const { canModifyRecipe } = require('./permissions');
 // ---- Reading ----
 
 // Per-recipe extras shared by the list, detail and search queries: who added it,
-// the average rating across everyone, this user's own rating, and comment count.
+// the average rating across everyone, this user's own rating, comment count,
+// and whether the recipe is in this user's recipe box (own recipes always are).
 const OWNER_JOIN = 'LEFT JOIN users ou ON ou.id = r.owner_id';
 const recipeExtrasSql = (userId) => `
   ou.username AS owner_username,
   (SELECT ROUND(AVG(value), 2) FROM ratings WHERE recipe_id = r.id) AS rating_avg,
   (SELECT COUNT(*) FROM ratings WHERE recipe_id = r.id) AS rating_count,
   (SELECT value FROM ratings WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS my_rating,
-  (SELECT COUNT(*) FROM comments WHERE recipe_id = r.id) AS comment_count`;
+  (SELECT COUNT(*) FROM comments WHERE recipe_id = r.id) AS comment_count,
+  (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS box_added,
+  (r.owner_id = ${Number(userId)}) AS owned_by_me,
+  CASE WHEN r.owner_id = ${Number(userId)} OR EXISTS (SELECT 1 FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)})
+       THEN 1 ELSE 0 END AS in_my_box`;
 
 const CHUNK = 500; // stays well under SQLite's bound-variable limit
 

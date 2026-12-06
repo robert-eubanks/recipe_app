@@ -165,6 +165,19 @@ const v2 = async (conn) => {
   await addColumn(conn, 'recipes', 'tips TEXT');
 };
 
-const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }];
+// Each person's recipe box: recipes they explicitly added. Recipes they added
+// themselves are always in their box, so they have no row here.
+const v3 = async (conn) => {
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS recipe_box (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, recipe_id)
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_box_recipe ON recipe_box(recipe_id)');
+};
+
+const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }];
 
 module.exports = { MIGRATIONS };

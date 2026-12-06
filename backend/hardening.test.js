@@ -183,3 +183,44 @@ test('tips are saved with the recipe, can be cleared, and are length-limited', a
   assert.strictEqual(tooLong.status, 400);
   assert.match(tooLong.body.error, /tips/i);
 });
+
+// ---- recipe box ----
+
+test('each person has a recipe box: their own recipes plus any they explicitly add', async () => {
+  await admin.post('/api/admin/users', { email: 'bob@example.com' });
+  const bob = createClient(server.base);
+  await bob.post('/api/auth/accept-invite', { token: server.tokenFor('bob@example.com'), username: 'bob', password: PASSWORD });
+  const aliceRecipe = (await alice.post('/api/recipes', body('Alice box recipe'))).body.id;
+  const bobRecipe = (await bob.post('/api/recipes', body('Bob box recipe'))).body.id;
+
+  // Alice's own recipe is in her box with no action; Bob's is not, until she adds it.
+  const before = (await alice.get('/api/recipes')).body;
+  const inBox = (id) => before.find((r) => r.id === id);
+  assert.strictEqual(inBox(aliceRecipe).in_my_box, 1);
+  assert.strictEqual(inBox(bobRecipe).in_my_box, 0);
+
+  const added = await alice.put(`/api/recipes/${bobRecipe}/box`, { in_box: true });
+  assert.strictEqual(added.status, 200);
+  assert.deepStrictEqual(added.body, { box_added: true, in_my_box: true });
+  assert.strictEqual((await alice.get(`/api/recipes/${bobRecipe}`)).body.in_my_box, 1);
+  // Bob's own view is unchanged by what Alice boxed.
+  assert.strictEqual((await bob.get(`/api/recipes/${bobRecipe}`)).body.in_my_box, 1);
+  assert.strictEqual((await bob.get(`/api/recipes/${aliceRecipe}`)).body.in_my_box, 0);
+
+  // Adding twice is harmless, and removing works.
+  assert.strictEqual((await alice.put(`/api/recipes/${bobRecipe}/box`, { in_box: true })).status, 200);
+  const removed = await alice.put(`/api/recipes/${bobRecipe}/box`, { in_box: false });
+  assert.deepStrictEqual(removed.body, { box_added: false, in_my_box: false });
+  assert.strictEqual((await alice.get(`/api/recipes/${bobRecipe}`)).body.in_my_box, 0);
+
+  // Taking your own recipe out of the box is not a thing: it stays, since you added it.
+  const ownStill = await alice.put(`/api/recipes/${aliceRecipe}/box`, { in_box: false });
+  assert.deepStrictEqual(ownStill.body, { box_added: false, in_my_box: true });
+});
+
+test('the recipe box needs a true/false value and a recipe that exists', async () => {
+  const id = (await alice.post('/api/recipes', body('Box validation'))).body.id;
+  assert.strictEqual((await alice.put(`/api/recipes/${id}/box`, { in_box: 'yes' })).status, 400);
+  assert.strictEqual((await alice.put(`/api/recipes/${id}/box`, {})).status, 400);
+  assert.strictEqual((await alice.put('/api/recipes/99999/box', { in_box: true })).status, 404);
+});

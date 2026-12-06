@@ -255,6 +255,21 @@ function App() {
     return true;
   };
 
+  // Adds or removes a recipe from your recipe box. Your own recipes are always in it.
+  const handleToggleBox = async (recipeId, inBox) => {
+    try {
+      const res = await axios.put(`/api/recipes/${recipeId}/box`, { in_box: inBox });
+      const { box_added, in_my_box } = res.data;
+      const apply = (r) => (r.id === recipeId ? { ...r, box_added, in_my_box } : r);
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't update your recipe box"));
+      console.error(err);
+    }
+  };
+
   // Saves your own rating, then shows the new average (which includes everyone's).
   const handleRateRecipe = async (recipeId, rating) => {
     try {
@@ -315,6 +330,14 @@ function App() {
         heading: 'Uncategorized',
         gridRecipes: sorted(recipes.filter((r) => !r.category_id)),
         emptyMessage: 'Every recipe has a category',
+        sortable: true,
+      };
+    }
+    if (route.name === 'box') {
+      return {
+        heading: `My recipe box (${recipes.filter((r) => r.in_my_box).length})`,
+        gridRecipes: sorted(recipes.filter((r) => r.in_my_box)),
+        emptyMessage: 'Your recipe box is empty. Recipes you add appear here, and you can add any other recipe with the "Add to my recipe box" button.',
         sortable: true,
       };
     }
@@ -404,6 +427,14 @@ function App() {
           <nav id="browse-nav" aria-label="Browse recipes">
             <button
               type="button"
+              className={`sidebar-link sidebar-link-box ${route.name === 'box' ? 'active' : ''}`}
+              onClick={() => go(paths.box())}
+            >
+              My recipe box
+            </button>
+
+            <button
+              type="button"
               className={`sidebar-link ${route.name === 'all' ? 'active' : ''}`}
               onClick={() => go(paths.all())}
             >
@@ -479,6 +510,7 @@ function App() {
                   categories={categories}
                   onUpdate={handleUpdateRecipe}
                   onRate={handleRateRecipe}
+                  onToggleBox={handleToggleBox}
                   onDelete={handleDeleteRecipe}
                   onCooksChanged={loadRecipes}
                 />
