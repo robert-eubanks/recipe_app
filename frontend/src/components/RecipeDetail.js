@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import RecipeFormFields from './RecipeFormFields';
 import { getLayoutComponent } from '../layouts';
@@ -56,19 +56,34 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   // Who has cooked this and your latest cook, shared by the Cooked today button
   // and the history section. Reloaded whenever a cook is logged or changed, and
   // the new total is handed up so list views stay right without reloading them.
+  // Only the newest request's answer is used, so a slow earlier response can't
+  // overwrite a newer one (for example after Cooked today and then Undo).
+  const summaryRequest = useRef(0);
   const loadCookSummary = useCallback(async () => {
+    const requestId = ++summaryRequest.current;
     try {
       const res = await axios.get(`/api/recipes/${recipe.id}/cooks/summary`);
+      if (requestId !== summaryRequest.current) return;
       setCookSummary(res.data);
       if (onCookCountChange) onCookCountChange(recipe.id, res.data.total);
     } catch (err) {
-      console.error('Failed to load cook summary', err);
+      if (requestId === summaryRequest.current) console.error('Failed to load cook summary', err);
     }
     // onCookCountChange is left out on purpose: a new function each render must not refetch.
   }, [recipe.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadCookSummary(); }, [loadCookSummary, historyRefresh]);
 
-  const handleCooksChanged = () => setHistoryRefresh((k) => k + 1);
+  // A cook logged or changed with the Cooked today button: the history reloads
+  // from its first page (the summary follows from historyRefresh).
+  const handleCookLogged = () => setHistoryRefresh((k) => k + 1);
+
+  // A cook changed in the history list: the list keeps its page, the summary is
+  // refreshed, and the Cooked today bar closes so it can't act on stale data.
+  const [barResetKey, setBarResetKey] = useState(0);
+  const handleHistoryChanged = () => {
+    loadCookSummary();
+    setBarResetKey((k) => k + 1);
+  };
 
   if (isEditing) {
     return (
@@ -97,7 +112,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
     <div className="recipe-detail-wrapper">
       {/* At the top, where they're found without scrolling past comments and history. */}
       <div className="recipe-actions">
-        <CookedToday recipeId={recipe.id} summary={cookSummary} onChanged={handleCooksChanged} />
+        <CookedToday recipeId={recipe.id} summary={cookSummary} onChanged={handleCookLogged} resetKey={barResetKey} />
         {onToggleBox && (
           recipe.in_my_box ? (
             <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
@@ -122,7 +137,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
       )}
       <Layout recipe={recipe} onRatingChange={handleRate} />
       <Comments recipeId={recipe.id} />
-      <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={handleCooksChanged} summary={cookSummary} />
+      <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={handleHistoryChanged} summary={cookSummary} />
     </div>
   );
 }

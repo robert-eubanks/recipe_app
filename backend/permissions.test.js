@@ -351,9 +351,63 @@ test('impossible calendar dates are refused when logging or changing a cook', as
   }
   assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: 12345 })).status, 400);
   // Real edge days are fine: leap day in a leap year, month ends.
-  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2028-02-29' })).status, 201);
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2024-02-29' })).status, 201);
   const entry = (await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-04-30' })).body;
-  assert.strictEqual((await bob.patch(`/api/cooks/${entry.id}`, { cooked_on: '2027-02-29' })).status, 400);
+  assert.strictEqual((await bob.patch(`/api/cooks/${entry.id}`, { cooked_on: '2025-02-29' })).status, 400);
+});
+
+test('a cook cannot be logged or moved to a future date (one day of leeway for time zones)', async () => {
+  const id = await addRecipe(alice, 'No future cooks');
+  const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const future = await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: day(3) });
+  assert.strictEqual(future.status, 400);
+  assert.match(future.body.error, /future/);
+  // Tomorrow in UTC can already be today somewhere, so it is allowed.
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: day(1) })).status, 201);
+  const entry = (await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: day(-1) })).body;
+  assert.strictEqual((await bob.patch(`/api/cooks/${entry.id}`, { cooked_on: day(30) })).status, 400);
+});
+
+test('a note sent for a day already logged is added to that entry, not dropped', async () => {
+  const id = await addRecipe(alice, 'Merge notes');
+  await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-21' });
+  const first = await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-21', review: 'Needs more cumin' });
+  assert.strictEqual(first.status, 200);
+  assert.strictEqual(first.body.already_logged, true);
+  assert.strictEqual(first.body.review, 'Needs more cumin');
+  const second = await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-21', review: 'Halve the salt' });
+  assert.strictEqual(second.body.review, 'Needs more cumin\n\nHalve the salt');
+  // A non-text review from an old client is ignored, as it always was.
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-22', review: 5 })).status, 201);
+});
+
+test('older entries keep a typed name for someone else; it is not credited to whoever logged it', async () => {
+  const id = await addRecipe(alice, 'Grandma made it');
+  const [{ id: bobId }] = await server.sql("SELECT id FROM users WHERE username = 'bob'");
+  await server.sql("INSERT INTO cook_log (recipe_id, cooked_on, cooked_by, user_id) VALUES (?, '2026-09-01', 'Grandma', ?)", [id, bobId]);
+  await server.sql("INSERT INTO cook_log (recipe_id, cooked_on, cooked_by) VALUES (?, '2019-01-01', 'BOB')", [id]);
+  await server.sql("INSERT INTO cook_log (recipe_id, cooked_on) VALUES (?, '2018-01-01')", [id]);
+  await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-10-01' });
+
+  const entries = (await bob.get(`/api/recipes/${id}/cooks`)).body.entries;
+  assert.deepStrictEqual(entries.map((e) => [e.cooked_on, e.cooked_by, e.by_logger]), [
+    ['2026-10-01', 'bob', true],
+    ['2026-09-01', 'Grandma', false],
+    ['2019-01-01', 'BOB', false],
+    ['2018-01-01', 'Unknown cook', false],
+  ]);
+  // Bob can still change the entry he logged for Grandma.
+  assert.strictEqual(entries[1].can_delete, true);
+
+  const s = (await bob.get(`/api/recipes/${id}/cooks/summary`)).body;
+  // The pre-account "BOB" is the same person as bob's account; Grandma is her own person.
+  assert.deepStrictEqual(s.cooked_by.map((p) => [p.name, p.count, p.is_me]), [
+    ['bob', 2, true], ['Grandma', 1, false], ['Unknown cook', 1, false],
+  ]);
+  assert.strictEqual(s.my_count, 2);
+  assert.strictEqual(s.my_last_cooked_on, '2026-10-01');
+  // Bob's latest entry for the Cooked today button is his own, not Grandma's.
+  assert.strictEqual(s.my_latest.cooked_on, '2026-10-01');
 });
 
 test('many taps at once still log one cook for the day', async () => {
@@ -380,7 +434,7 @@ test('the cook summary shows who cooked a recipe, how often, and your latest', a
   assert.deepStrictEqual(s.cooked_by.map((p) => [p.name, p.count, p.is_me]), [['bob', 2, true], ['alice', 1, false], ['Grandma', 1, false]]);
 
   const none = (await bob.get(`/api/recipes/${await addRecipe(alice, 'Never cooked')}/cooks/summary`)).body;
-  assert.deepStrictEqual(none, { total: 0, my_count: 0, my_latest: null, cooked_by: [] });
+  assert.deepStrictEqual(none, { total: 0, my_count: 0, my_last_cooked_on: null, my_latest: null, cooked_by: [] });
   assert.strictEqual((await bob.get('/api/recipes/999999/cooks/summary')).status, 404);
 });
 

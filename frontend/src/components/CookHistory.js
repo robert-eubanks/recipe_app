@@ -12,8 +12,8 @@ function CookSummary({ summary }) {
   if (!summary || summary.total === 0) return null;
   return (
     <div className="cook-history-summary">
-      {summary.my_count > 0 && summary.my_latest && (
-        <p>You've cooked this {times(summary.my_count)} · last on {formatDay(summary.my_latest.cooked_on)}</p>
+      {summary.my_count > 0 && summary.my_last_cooked_on && (
+        <p>You've cooked this {times(summary.my_count)} · last on {formatDay(summary.my_last_cooked_on)}</p>
       )}
       <p>
         Cooked by:{' '}
@@ -42,7 +42,11 @@ function CookHistory({ recipeId, refreshKey, onChange, summary }) {
     }
   }, [recipeId]);
 
-  useEffect(() => { setPage(1); }, [refreshKey]);
+  // A cook logged elsewhere: back to the newest entries, and drop any half-written note.
+  useEffect(() => {
+    setPage(1);
+    setEditingId(null);
+  }, [refreshKey]);
   useEffect(() => { load(page); }, [load, page, refreshKey]);
 
   const handleDelete = async (id) => {

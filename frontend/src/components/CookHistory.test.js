@@ -109,6 +109,7 @@ test('shows who has cooked it and your own count above the history', async () =>
   const summary = {
     total: 7,
     my_count: 4,
+    my_last_cooked_on: '2026-10-12',
     my_latest: { id: 1, cooked_on: '2026-10-12', review: null },
     cooked_by: [{ name: 'alice', count: 2, is_me: false }, { name: 'bob', count: 4, is_me: true }, { name: 'Grandma', count: 1, is_me: false }],
   };
@@ -140,4 +141,23 @@ test("other people's entries have no note or delete buttons", async () => {
   expect(byText(view.container, 'button', 'Add a note')).toBeUndefined();
   expect(byText(view.container, 'button', 'Edit note')).toBeUndefined();
   expect(view.container.querySelector('.cook-history-delete')).toBeNull();
+});
+
+test('a new cook logged elsewhere closes a half-written note and returns to the newest page', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1, { review: null })], total: 1, page: 1, limit: 5, pages: 1 } });
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  click(byText(view.container, 'button', 'Add a note'));
+  expect(view.container.querySelector('textarea')).not.toBeNull();
+  view.unmount();
+  view = mount(<CookHistory recipeId={3} refreshKey={1} />);
+  await flush();
+  expect(view.container.querySelector('textarea')).toBeNull();
+});
+
+test('a typed name from an older entry is shown as written', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1, { cooked_by: 'Grandma', by_logger: false })], total: 1, page: 1, limit: 5, pages: 1 } });
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  expect(view.container.querySelector('.cook-history-by').textContent).toContain('Grandma');
 });

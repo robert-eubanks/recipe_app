@@ -96,7 +96,88 @@ test('already logged today: the button says so, and tapping it reopens the bar w
   click(button('✓ Cooked today'));
   await flush();
   expect(axios.post).not.toHaveBeenCalled();
-  expect(view.container.querySelector('.cooked-bar-message').textContent).toBe('Logged for today');
+  expect(view.container.querySelector('.cooked-bar-message').textContent).toBe('Already logged for today');
+});
+
+test('deleting an entry that was already there asks first; declining keeps it', async () => {
+  const summary = { total: 1, my_count: 1, my_latest: { id: 7, cooked_on: todayLocal(), review: 'long note' }, cooked_by: [] };
+  axios.delete.mockResolvedValue({});
+  await render(summary);
+  click(button('✓ Cooked today'));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  click(button('Delete'));
+  await flush();
+  expect(confirm).toHaveBeenCalled();
+  expect(axios.delete).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  click(button('Delete'));
+  await flush();
+  expect(axios.delete).toHaveBeenCalledWith('/api/cooks/7');
+  confirm.mockRestore();
+});
+
+test('undoing a cook you just tapped needs no confirmation', async () => {
+  axios.post.mockResolvedValue({ data: { id: 41, cooked_on: todayLocal(), review: null, already_logged: false } });
+  axios.delete.mockResolvedValue({});
+  const confirm = vi.spyOn(window, 'confirm');
+  await render();
+  click(button('Cooked today'));
+  await flush();
+  click(button('Undo'));
+  await flush();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(axios.delete).toHaveBeenCalledWith('/api/cooks/41');
+  confirm.mockRestore();
+});
+
+test("'Cooked today' uses the day of the tap, not the day the page was opened", async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 1, 23, 50)); // Nov 1, 11:50 pm
+  axios.post.mockResolvedValue({ data: { id: 1, cooked_on: '2026-11-02', review: null } });
+  // Yesterday (Nov 1) was logged; the page was opened then.
+  await render({ total: 1, my_count: 1, my_latest: { id: 9, cooked_on: '2026-11-01', review: null }, cooked_by: [] });
+  vi.setSystemTime(new Date(2026, 10, 2, 19, 0)); // the next evening, same page
+  click(button('✓ Cooked today'));
+  await flush();
+  expect(axios.post).toHaveBeenCalledWith('/api/recipes/9/cooks', { cooked_on: '2026-11-02' });
+  vi.useRealTimers();
+});
+
+test('a future date typed into the picker is refused before saving', async () => {
+  axios.post.mockResolvedValue({ data: { id: 41, cooked_on: todayLocal(), review: null } });
+  await render();
+  click(button('Cooked today'));
+  await flush();
+  click(button('Change date'));
+  type(view.container.querySelector('input[type="date"]'), '2999-06-01');
+  click(button('Use this date'));
+  await flush();
+  expect(axios.patch).not.toHaveBeenCalled();
+  expect(view.container.querySelector('.error-message').textContent).toContain('future');
+});
+
+test('a change in the history list closes the bar so it cannot act on stale data', async () => {
+  axios.post.mockResolvedValue({ data: { id: 41, cooked_on: todayLocal(), review: null } });
+  const onChanged = vi.fn();
+  view = mount(<CookedToday recipeId={9} summary={notCooked} onChanged={onChanged} resetKey={0} />);
+  await flush();
+  click(button('Cooked today'));
+  await flush();
+  expect(view.container.querySelector('.cooked-bar')).not.toBeNull();
+  view.unmount();
+  view = mount(<CookedToday recipeId={9} summary={notCooked} onChanged={onChanged} resetKey={1} />);
+  await flush();
+  expect(view.container.querySelector('.cooked-bar')).toBeNull();
+});
+
+test('an error can always be closed', async () => {
+  axios.post.mockRejectedValue({ response: { status: 500, data: { error: 'Database is busy' } } });
+  await render();
+  click(button('Cooked today'));
+  await flush();
+  expect(view.container.querySelector('.error-message')).not.toBeNull();
+  click(view.container.querySelector('.cooked-bar-close'));
+  expect(view.container.querySelector('.cooked-bar')).toBeNull();
 });
 
 test('a failed save shows why', async () => {

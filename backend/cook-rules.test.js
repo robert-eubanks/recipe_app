@@ -19,6 +19,8 @@ function memoryDb() {
 
 async function cookLogDb() {
   const db = memoryDb();
+  await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)');
+  await db.run("INSERT INTO users (id, username) VALUES (7, 'alice'), (8, 'bob')");
   await db.run(`CREATE TABLE cook_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, recipe_id INTEGER NOT NULL, cooked_on DATE NOT NULL,
     review TEXT, cooked_by TEXT, user_id INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);
@@ -59,6 +61,27 @@ test('migration v5 folds same-day duplicates into one entry, keeping every note'
   await db.run("INSERT INTO cook_log (recipe_id, user_id, cooked_on) VALUES (1, NULL, '2020-01-01')");
 });
 
+test('migration v5 keeps typed names for other people, and never merges them', async () => {
+  const db = await cookLogDb();
+  const add = (user, by, review) =>
+    db.run("INSERT INTO cook_log (recipe_id, user_id, cooked_on, cooked_by, review) VALUES (1, ?, '2026-11-01', ?, ?)", [user, by, review]);
+  await add(7, 'Grandma', 'grandma made it'); // alice logged it for Grandma
+  await add(7, 'Dad', 'dad made it too'); // and for Dad, same day
+  await add(7, 'ALICE', 'her own, typed'); // just alice's own name: becomes her entry
+  await add(7, null, 'her own, untyped'); // ...and folds together with this one
+  await add(8, 'Bob ', null); // bob's own name with a stray space
+
+  await v5(db);
+
+  const rows = await db.all('SELECT user_id, cooked_by, review FROM cook_log ORDER BY id');
+  assert.deepStrictEqual(rows, [
+    { user_id: 7, cooked_by: 'Grandma', review: 'grandma made it' },
+    { user_id: 7, cooked_by: 'Dad', review: 'dad made it too' },
+    { user_id: 7, cooked_by: null, review: 'her own, typed\n\nher own, untyped' },
+    { user_id: 8, cooked_by: null, review: null },
+  ]);
+});
+
 test('migration v5 on a database with no duplicates changes nothing', async () => {
   const db = await cookLogDb();
   await db.run("INSERT INTO cook_log (recipe_id, user_id, cooked_on, review) VALUES (1, 7, '2026-11-01', 'only')");
@@ -88,13 +111,11 @@ test('the cook summary hides names the viewer may not see, but still counts them
   await withVisibility(onlyMyself, async () => {
     const { cookSummary } = require('./routes/cooks');
     const db = await cookLogDb();
-    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)');
-    await db.run("INSERT INTO users (id, username) VALUES (7, 'me'), (8, 'other')");
     await db.run("INSERT INTO cook_log (recipe_id, user_id, cooked_on) VALUES (1, 7, '2026-11-01'), (1, 8, '2026-11-02'), (1, 8, '2026-11-03')");
 
     const summary = await cookSummary(db, 1, { id: 7 });
     assert.strictEqual(summary.total, 3);
-    assert.deepStrictEqual(summary.cooked_by.map((p) => [p.name, p.count]), [['Someone', 2], ['me', 1]]);
+    assert.deepStrictEqual(summary.cooked_by.map((p) => [p.name, p.count]), [['Someone', 2], ['alice', 1]]);
   });
 });
 
@@ -116,4 +137,30 @@ test('today everyone sees everyone', async () => {
   const { activityFilter } = require('./visibility');
   const canSee = await activityFilter(null, { id: 7 });
   assert.deepStrictEqual([canSee(7), canSee(8), canSee(null)], [true, true, true]);
+});
+
+test('cook history hides both the name and the account id of people the viewer may not see', async () => {
+  await withVisibility(onlyMyself, async () => {
+    const express = require('express');
+    const { createCooksRouter } = require('./routes/cooks');
+    const db = await cookLogDb();
+    await db.run("INSERT INTO cook_log (recipe_id, user_id, cooked_on, review) VALUES (1, 7, '2026-11-01', 'mine'), (1, 8, '2026-11-02', 'theirs')");
+    const app = express();
+    app.use(express.json());
+    app.use((req, res, next) => { req.user = { id: 7, role: 'user' }; next(); });
+    app.use('/api', createCooksRouter({ db }));
+    const server = app.listen(0);
+    try {
+      const { port } = server.address();
+      const body = await (await fetch(`http://127.0.0.1:${port}/api/recipes/1/cooks`)).json();
+      const byReview = Object.fromEntries(body.entries.map((e) => [e.review, e]));
+      assert.strictEqual(byReview.mine.cooked_by, 'alice');
+      assert.strictEqual(byReview.mine.user_id, 7);
+      assert.strictEqual(byReview.theirs.cooked_by, 'Someone');
+      assert.strictEqual(byReview.theirs.user_id, null);
+      assert.strictEqual(byReview.theirs.can_delete, false);
+    } finally {
+      server.close();
+    }
+  });
 });
