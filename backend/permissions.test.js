@@ -434,7 +434,7 @@ test('the cook summary shows who cooked a recipe, how often, and your latest', a
   assert.deepStrictEqual(s.cooked_by.map((p) => [p.name, p.count, p.is_me]), [['bob', 2, true], ['alice', 1, false], ['Grandma', 1, false]]);
 
   const none = (await bob.get(`/api/recipes/${await addRecipe(alice, 'Never cooked')}/cooks/summary`)).body;
-  assert.deepStrictEqual(none, { total: 0, my_count: 0, my_last_cooked_on: null, my_latest: null, cooked_by: [] });
+  assert.deepStrictEqual(none, { total: 0, last_cooked_on: null, my_count: 0, my_last_cooked_on: null, my_latest: null, cooked_by: [] });
   assert.strictEqual((await bob.get('/api/recipes/999999/cooks/summary')).status, 404);
 });
 
@@ -444,6 +444,72 @@ test('cook entries from before accounts can only be removed by an admin', async 
   const [{ id: entryId }] = await server.sql('SELECT id FROM cook_log WHERE recipe_id = ?', [id]);
   assert.strictEqual((await alice.delete(`/api/cooks/${entryId}`)).status, 403);
   assert.strictEqual((await admin.delete(`/api/cooks/${entryId}`)).status, 200);
+});
+
+// ---- your own cooking ----
+
+test('recipe lists carry the last day anyone cooked each recipe', async () => {
+  const id = await addRecipe(alice, 'Last cooked list');
+  await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-09-01' });
+  await alice.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-09-05' });
+  const listed = (await alice.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.strictEqual(listed.cook_count, 2);
+  assert.strictEqual(listed.last_cooked_on, '2026-09-05');
+  const neverId = await addRecipe(alice, 'Never cooked list');
+  assert.strictEqual((await alice.get('/api/recipes')).body.find((r) => r.id === neverId).last_cooked_on, null);
+  assert.strictEqual((await bob.get(`/api/recipes/${id}/cooks/summary`)).body.last_cooked_on, '2026-09-05');
+});
+
+test('your cooking journal lists only your own cooks, newest first, with the recipe', async () => {
+  const cook = await signUp('journal@example.com', 'journal');
+  const other = await signUp('journal2@example.com', 'journaltwo');
+  const a = await addRecipe(alice, 'Journal A');
+  const b = await addRecipe(alice, 'Journal B');
+  await cook.post(`/api/recipes/${a}/cooks`, { cooked_on: '2026-08-01', review: 'first try' });
+  await cook.post(`/api/recipes/${b}/cooks`, { cooked_on: '2026-08-10' });
+  await other.post(`/api/recipes/${a}/cooks`, { cooked_on: '2026-08-05' });
+  const [{ id: cookId }] = await server.sql("SELECT id FROM users WHERE username = 'journal'");
+  // An older entry this person logged for someone else is not their cook.
+  await server.sql("INSERT INTO cook_log (recipe_id, cooked_on, cooked_by, user_id) VALUES (?, '2026-08-20', 'Grandma', ?)", [a, cookId]);
+
+  const journal = (await cook.get('/api/me/cooks')).body;
+  assert.strictEqual(journal.total, 2);
+  assert.deepStrictEqual(journal.entries.map((e) => [e.title, e.cooked_on, e.review]), [
+    ['Journal B', '2026-08-10', null],
+    ['Journal A', '2026-08-01', 'first try'],
+  ]);
+  const paged = (await cook.get('/api/me/cooks?limit=1&page=2')).body;
+  assert.deepStrictEqual([paged.pages, paged.entries[0].title], [2, 'Journal A']);
+});
+
+test('your cooking stats: totals, most cooked, and favorites not made in a while', async () => {
+  const cook = await signUp('stats@example.com', 'statsperson');
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const often = await addRecipe(alice, 'Stats often');
+  const once = await addRecipe(alice, 'Stats once');
+  const favRecent = await addRecipe(alice, 'Stats fav recent');
+  const favOld = await addRecipe(alice, 'Stats fav old');
+  const favNever = await addRecipe(alice, 'Stats fav never');
+  for (const n of [2, 40, 100]) await cook.post(`/api/recipes/${often}/cooks`, { cooked_on: day(n) });
+  await cook.post(`/api/recipes/${once}/cooks`, { cooked_on: day(5) });
+  await cook.post(`/api/recipes/${favRecent}/cooks`, { cooked_on: day(10) });
+  await cook.post(`/api/recipes/${favOld}/cooks`, { cooked_on: day(200) });
+  for (const id of [favRecent, favOld, favNever]) await cook.put(`/api/recipes/${id}/favorite`, { favorite: true });
+
+  const stats = (await cook.get('/api/me/cooking')).body;
+  assert.strictEqual(stats.total_cooks, 6);
+  assert.strictEqual(stats.recipes_cooked, 4);
+  assert.strictEqual(stats.last_30_days, 3);
+  assert.deepStrictEqual(stats.most_cooked[0], { id: often, title: 'Stats often', image_path: null, count: 3, last_cooked_on: day(2) });
+  // Never cooked first, then the longest ago; the one made 10 days ago is not listed.
+  assert.deepStrictEqual(stats.favorites_not_lately.map((r) => [r.title, r.last_cooked_on]), [
+    ['Stats fav never', null],
+    ['Stats fav old', day(200)],
+  ]);
+  assert.strictEqual(stats.not_lately_days, 90);
+
+  const fresh = (await (await signUp('fresh@example.com', 'freshperson')).get('/api/me/cooking')).body;
+  assert.deepStrictEqual([fresh.total_cooks, fresh.recipes_cooked, fresh.last_30_days, fresh.most_cooked, fresh.favorites_not_lately], [0, 0, 0, [], []]);
 });
 
 // ---- input that could be abused ----

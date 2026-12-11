@@ -3,6 +3,7 @@ import axios from 'axios';
 import './App.css';
 import RecipeGrid from './components/RecipeGrid';
 import RecipeIndex from './components/RecipeIndex';
+import MyCooking from './components/MyCooking';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
@@ -36,6 +37,15 @@ const SORTS = {
     compare: (a, b) => (b.rating_avg || 0) - (a.rating_avg || 0) || (b.rating_count || 0) - (a.rating_count || 0) || SORTS.name.compare(a, b),
   },
   newest: { label: 'Newest first', compare: byNewest },
+  // Never-cooked recipes go last in both cooking orders.
+  recent: {
+    label: 'Recently cooked',
+    compare: (a, b) => (b.last_cooked_on || '').localeCompare(a.last_cooked_on || '') || SORTS.name.compare(a, b),
+  },
+  most: {
+    label: 'Most cooked',
+    compare: (a, b) => (b.cook_count || 0) - (a.cook_count || 0) || SORTS.name.compare(a, b),
+  },
 };
 function readSortChoice() {
   try {
@@ -270,13 +280,14 @@ function App() {
     }
   };
 
-  // Keeps a recipe's cook count current after a cook is logged, moved or removed,
-  // without reloading every recipe. Leaves state untouched when nothing changed.
-  const handleCookCountChange = (recipeId, count) => {
+  // Keeps a recipe's cook count and last-cooked day current after a cook is
+  // logged, moved or removed, without reloading every recipe. Leaves state
+  // untouched when nothing changed.
+  const handleCookCountChange = (recipeId, count, lastCookedOn = null) => {
     setRecipes((prev) => {
       const current = prev.find((r) => r.id === recipeId);
-      if (!current || current.cook_count === count) return prev;
-      return prev.map((r) => (r.id === recipeId ? { ...r, cook_count: count } : r));
+      if (!current || (current.cook_count === count && current.last_cooked_on === lastCookedOn)) return prev;
+      return prev.map((r) => (r.id === recipeId ? { ...r, cook_count: count, last_cooked_on: lastCookedOn } : r));
     });
   };
 
@@ -460,6 +471,14 @@ function App() {
 
             <button
               type="button"
+              className={`sidebar-link ${route.name === 'cooking' ? 'active' : ''}`}
+              onClick={() => go(paths.cooking())}
+            >
+              My cooking
+            </button>
+
+            <button
+              type="button"
               className={`sidebar-link ${route.name === 'all' ? 'active' : ''}`}
               onClick={() => go(paths.all())}
             >
@@ -544,6 +563,8 @@ function App() {
                 <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
               ) : null}
             </>
+          ) : screen === 'cooking' ? (
+            <MyCooking onSelectRecipe={handleSelectRecipe} />
           ) : screen === 'index' ? (
             <section>
               <h2 className="browse-heading">Index</h2>

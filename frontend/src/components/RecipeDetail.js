@@ -65,7 +65,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
       const res = await axios.get(`/api/recipes/${recipe.id}/cooks/summary`);
       if (requestId !== summaryRequest.current) return;
       setCookSummary(res.data);
-      if (onCookCountChange) onCookCountChange(recipe.id, res.data.total);
+      if (onCookCountChange) onCookCountChange(recipe.id, res.data.total, res.data.last_cooked_on);
     } catch (err) {
       if (requestId === summaryRequest.current) console.error('Failed to load cook summary', err);
     }
