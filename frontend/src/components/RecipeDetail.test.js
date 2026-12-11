@@ -54,7 +54,7 @@ test("someone else's recipe shows no Edit or Delete, but you can still log a coo
   await render();
   expect(byText(view.container, 'button', 'Edit')).toBeUndefined();
   expect(byText(view.container, 'button', 'Delete')).toBeUndefined();
-  expect(byText(view.container, 'button', 'Cooked Today')).toBeDefined();
+  expect(byText(view.container, 'button', 'Cooked today')).toBeDefined();
 });
 
 test('your own recipe (or any recipe, as an admin) shows Edit and Delete', async () => {

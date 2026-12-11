@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
 import RecipeFormFields from './RecipeFormFields';
 import { getLayoutComponent } from '../layouts';
-import CookLogForm from './CookLogForm';
+import CookedToday from './CookedToday';
 import CookHistory from './CookHistory';
 import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
@@ -9,8 +10,8 @@ import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 
 function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
-  const [isLogging, setIsLogging] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [cookSummary, setCookSummary] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -52,15 +53,22 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   // rating again clears it. Everyone else's ratings are untouched.
   const handleRate = (n) => onRate(recipe.id, n === recipe.my_rating ? 0 : n);
 
-  if (isLogging) {
-    return (
-      <CookLogForm
-        recipe={recipe}
-        onSaved={() => { setIsLogging(false); setHistoryRefresh((k) => k + 1); if (onCooksChanged) onCooksChanged(); }}
-        onCancel={() => setIsLogging(false)}
-      />
-    );
-  }
+  // Who has cooked this and your latest cook, shared by the Cooked today button
+  // and the history section. Reloaded whenever a cook is logged or changed.
+  const loadCookSummary = useCallback(async () => {
+    try {
+      const res = await axios.get(`/api/recipes/${recipe.id}/cooks/summary`);
+      setCookSummary(res.data);
+    } catch (err) {
+      console.error('Failed to load cook summary', err);
+    }
+  }, [recipe.id]);
+  useEffect(() => { loadCookSummary(); }, [loadCookSummary, historyRefresh]);
+
+  const handleCooksChanged = () => {
+    setHistoryRefresh((k) => k + 1);
+    if (onCooksChanged) onCooksChanged();
+  };
 
   if (isEditing) {
     return (
@@ -89,7 +97,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
     <div className="recipe-detail-wrapper">
       {/* At the top, where they're found without scrolling past comments and history. */}
       <div className="recipe-actions">
-        <button type="button" className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
+        <CookedToday recipeId={recipe.id} summary={cookSummary} onChanged={handleCooksChanged} />
         {onToggleBox && (
           recipe.in_my_box ? (
             <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
@@ -114,7 +122,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
       )}
       <Layout recipe={recipe} onRatingChange={handleRate} />
       <Comments recipeId={recipe.id} />
-      <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
+      <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={handleCooksChanged} summary={cookSummary} />
     </div>
   );
 }

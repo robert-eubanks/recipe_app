@@ -1,9 +1,9 @@
 import React from 'react';
 import axios from 'axios';
 import CookHistory from './CookHistory';
-import { mount, click, flush, byText } from '../testUtils';
+import { mount, click, type, flush, byText } from '../testUtils';
 
-vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 let view;
 afterEach(() => {
@@ -102,4 +102,42 @@ test('a failed delete shows why and keeps the entry', async () => {
   await flush();
   expect(view.container.querySelector('[class*="error-message"]').textContent).toBe("Couldn't delete entry: You can only delete your own entries");
   expect(view.container.querySelectorAll('.cook-history-item')).toHaveLength(1);
+});
+
+test('shows who has cooked it and your own count above the history', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1)], total: 1, page: 1, limit: 5, pages: 1 } });
+  const summary = {
+    total: 7,
+    my_count: 4,
+    my_latest: { id: 1, cooked_on: '2026-10-12', review: null },
+    cooked_by: [{ name: 'alice', count: 2, is_me: false }, { name: 'bob', count: 4, is_me: true }, { name: 'Grandma', count: 1, is_me: false }],
+  };
+  view = mount(<CookHistory recipeId={3} refreshKey={0} summary={summary} />);
+  await flush();
+  const text = view.container.querySelector('.cook-history-summary').textContent;
+  expect(text).toContain("You've cooked this 4 times");
+  expect(text).toContain('Cooked by: alice (2), you (4), Grandma (1)');
+});
+
+test('you can add a note to your own past entry', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1, { review: null })], total: 1, page: 1, limit: 5, pages: 1 } });
+  axios.patch.mockResolvedValue({ data: {} });
+  const onChange = vi.fn();
+  view = mount(<CookHistory recipeId={3} refreshKey={0} onChange={onChange} />);
+  await flush();
+  click(byText(view.container, 'button', 'Add a note'));
+  type(view.container.querySelector('textarea'), 'Too salty');
+  click(byText(view.container, 'button', 'Save note'));
+  await flush();
+  expect(axios.patch).toHaveBeenCalledWith('/api/cooks/1', { review: 'Too salty' });
+  expect(onChange).toHaveBeenCalled();
+});
+
+test("other people's entries have no note or delete buttons", async () => {
+  axios.get.mockResolvedValue({ data: { entries: [entry(1, { can_delete: false })], total: 1, page: 1, limit: 5, pages: 1 } });
+  view = mount(<CookHistory recipeId={3} refreshKey={0} />);
+  await flush();
+  expect(byText(view.container, 'button', 'Add a note')).toBeUndefined();
+  expect(byText(view.container, 'button', 'Edit note')).toBeUndefined();
+  expect(view.container.querySelector('.cook-history-delete')).toBeNull();
 });
