@@ -344,6 +344,27 @@ test('you can change the date and note of your own cook entry', async () => {
   assert.strictEqual((await bob.patch('/api/cooks/999999', { review: 'x' })).status, 404);
 });
 
+test('impossible calendar dates are refused when logging or changing a cook', async () => {
+  const id = await addRecipe(alice, 'Real dates only');
+  for (const day of ['2026-02-30', '2026-02-31', '2026-04-31', '2026-13-01', '2026-00-10', '2026-1-5', 'today', '']) {
+    assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: day })).status, 400, day);
+  }
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: 12345 })).status, 400);
+  // Real edge days are fine: leap day in a leap year, month ends.
+  assert.strictEqual((await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2028-02-29' })).status, 201);
+  const entry = (await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-04-30' })).body;
+  assert.strictEqual((await bob.patch(`/api/cooks/${entry.id}`, { cooked_on: '2027-02-29' })).status, 400);
+});
+
+test('many taps at once still log one cook for the day', async () => {
+  const id = await addRecipe(alice, 'Rapid taps');
+  const results = await Promise.all(Array.from({ length: 8 }, () => bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-11-20' })));
+  assert.ok(results.every((r) => r.status === 201 || r.status === 200));
+  assert.strictEqual(results.filter((r) => r.status === 201).length, 1);
+  assert.strictEqual(new Set(results.map((r) => r.body.id)).size, 1);
+  assert.strictEqual((await bob.get(`/api/recipes/${id}/cooks`)).body.total, 1);
+});
+
 test('the cook summary shows who cooked a recipe, how often, and your latest', async () => {
   const id = await addRecipe(alice, 'Summary dish');
   await bob.post(`/api/recipes/${id}/cooks`, { cooked_on: '2026-10-01' });

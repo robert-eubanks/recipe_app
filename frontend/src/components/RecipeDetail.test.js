@@ -32,7 +32,7 @@ async function render(props = {}, recipe = baseRecipe) {
       onUpdate={vi.fn()}
       onDelete={vi.fn()}
       onRate={vi.fn()}
-      onCooksChanged={vi.fn()}
+      onCookCountChange={vi.fn()}
       {...props}
     />
   );
@@ -276,3 +276,22 @@ test('no favorites line when nobody has favorited a recipe', async () => {
   expect(q('.recipe-favorites')).toBeNull();
 });
 
+
+// ---- cook count ----
+
+test('the cook total is passed up so lists update without reloading every recipe', async () => {
+  const onCookCountChange = vi.fn();
+  await render({ onCookCountChange });
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith('/cooks/summary')) return Promise.resolve({ data: { total: 3, my_count: 1, my_latest: null, cooked_by: [] } });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  view.unmount();
+  view = mount(
+    <RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} onCookCountChange={onCookCountChange} />
+  );
+  await flush();
+  expect(axios.get).toHaveBeenCalledWith('/api/recipes/7/cooks/summary');
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 3);
+});

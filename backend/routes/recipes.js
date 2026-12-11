@@ -70,7 +70,7 @@ function createRecipesRouter({ db, uploadsDir }) {
     );
     if (!recipe) throw new HttpError(404, 'Recipe not found');
     await svc.attachDetails(db, [recipe]);
-    await svc.attachFavoriters(db, recipe);
+    await svc.attachFavoriters(db, recipe, req.user);
     res.json(svc.shapeRecipe(recipe, req.user));
   }));
 
@@ -228,7 +228,7 @@ function createRecipesRouter({ db, uploadsDir }) {
               (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = ? AND user_id = ?) AS in_my_box`,
       [recipe.id, recipe.id, req.user.id, recipe.id, req.user.id]
     );
-    const { favorited_by } = await svc.attachFavoriters(db, { id: recipe.id });
+    const { favorited_by } = await svc.attachFavoriters(db, { id: recipe.id }, req.user);
     res.json({ fav_count: row.fav_count, i_favorited: row.i_favorited > 0, in_my_box: row.in_my_box > 0, favorited_by });
   }));
 

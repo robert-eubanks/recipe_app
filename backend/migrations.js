@@ -196,6 +196,34 @@ const v4 = async (conn) => {
   await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_favorites_recipe ON recipe_favorites(recipe_id)');
 };
 
-const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }];
+// One cook entry per person, per recipe, per day, enforced by the database so two
+// taps from different tabs or devices can't both get in. Entries from before
+// accounts (no user) are left alone. Any same-day duplicates that already exist
+// are folded into the earliest entry, keeping every note, before the index is built.
+const v5 = async (conn) => {
+  const groups = await conn.all(`
+    SELECT recipe_id, user_id, cooked_on, MIN(id) AS keep_id
+    FROM cook_log WHERE user_id IS NOT NULL
+    GROUP BY recipe_id, user_id, cooked_on HAVING COUNT(*) > 1`);
+  for (const g of groups) {
+    const rows = await conn.all(
+      'SELECT id, review FROM cook_log WHERE recipe_id = ? AND user_id = ? AND cooked_on = ? ORDER BY id',
+      [g.recipe_id, g.user_id, g.cooked_on]
+    );
+    const notes = rows.map((r) => (r.review || '').trim()).filter(Boolean);
+    await conn.run('UPDATE cook_log SET review = ? WHERE id = ?', [notes.length ? notes.join('\n\n') : null, g.keep_id]);
+    await conn.run(
+      'DELETE FROM cook_log WHERE recipe_id = ? AND user_id = ? AND cooked_on = ? AND id != ?',
+      [g.recipe_id, g.user_id, g.cooked_on, g.keep_id]
+    );
+  }
+  await conn.run(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cook_log_one_per_day
+    ON cook_log(recipe_id, user_id, cooked_on) WHERE user_id IS NOT NULL`);
+};
+
+const MIGRATIONS = [
+  { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
+];
 
 module.exports = { MIGRATIONS };

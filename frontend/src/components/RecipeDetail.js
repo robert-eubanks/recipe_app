@@ -8,7 +8,7 @@ import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCooksChanged }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCookCountChange }) {
   const [isEditing, setIsEditing] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [cookSummary, setCookSummary] = useState(null);
@@ -54,21 +54,21 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   const handleRate = (n) => onRate(recipe.id, n === recipe.my_rating ? 0 : n);
 
   // Who has cooked this and your latest cook, shared by the Cooked today button
-  // and the history section. Reloaded whenever a cook is logged or changed.
+  // and the history section. Reloaded whenever a cook is logged or changed, and
+  // the new total is handed up so list views stay right without reloading them.
   const loadCookSummary = useCallback(async () => {
     try {
       const res = await axios.get(`/api/recipes/${recipe.id}/cooks/summary`);
       setCookSummary(res.data);
+      if (onCookCountChange) onCookCountChange(recipe.id, res.data.total);
     } catch (err) {
       console.error('Failed to load cook summary', err);
     }
-  }, [recipe.id]);
+    // onCookCountChange is left out on purpose: a new function each render must not refetch.
+  }, [recipe.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadCookSummary(); }, [loadCookSummary, historyRefresh]);
 
-  const handleCooksChanged = () => {
-    setHistoryRefresh((k) => k + 1);
-    if (onCooksChanged) onCooksChanged();
-  };
+  const handleCooksChanged = () => setHistoryRefresh((k) => k + 1);
 
   if (isEditing) {
     return (
