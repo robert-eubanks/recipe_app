@@ -624,3 +624,23 @@
 .recipe-nav { display: flex; align-items: center; gap: 8px; }
 .recipe-nav .btn { width: auto; padding: 4px 12px; }
 .recipe-nav-position { font-size: 13px; color: #777; }
+
+/* ---- Printing a recipe ----
+   Only the recipe itself: no header, sidebar, buttons, notes or cook history. */
+@media print {
+  @page { margin: 0.6in; }
+  body, .app, .app-container, .main-content { background: white !important; color: black; }
+  .app-container { display: block; }
+  .main-content { padding: 0; overflow: visible; }
+  .app-header, .sidebar, .recipe-top-bar, .recipe-actions, .recipe-favorites, .cooked-bar,
+  .comments, .cook-history, .error-message, .loading, .recipe-display-my-rating {
+    display: none !important;
+  }
+  .recipe-display { max-width: none; }
+  .recipe-display-photo img { max-height: 2.6in; width: auto; max-width: 100%; }
+  .recipe-display-columns { grid-template-columns: 1fr 1.4fr; gap: 0.4in; }
+  .recipe-display-step, .recipe-display-ingredients li, .recipe-display-nutrition-item { break-inside: avoid; }
+  .recipe-display-section-header, .recipe-display-subsection-header { break-after: avoid; }
+  .recipe-display-link { color: black; text-decoration: none; word-break: break-all; }
+  .recipe-tag { border: 1px solid #999; background: none; }
+}

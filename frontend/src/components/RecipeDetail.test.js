@@ -346,3 +346,22 @@ test('an older summary response that arrives late is ignored', async () => {
   await flush();
   expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0, null);
 });
+
+// ---- printing ----
+
+test('Print prints the page with the recipe title as the document title, then restores it', async () => {
+  await render();
+  document.title = 'Eat Me';
+  const titles = [];
+  const print = vi.spyOn(window, 'print').mockImplementation(() => titles.push(document.title));
+  click(byText(view.container, 'button', 'Print'));
+  expect(print).toHaveBeenCalled();
+  expect(titles).toEqual(['Osso Buco']);
+  expect(document.title).toBe('Eat Me');
+  print.mockRestore();
+});
+
+test('your own rating row is marked so it is left off a printout', async () => {
+  await render();
+  expect(q('.recipe-display-my-rating')).not.toBeNull();
+});

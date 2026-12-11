@@ -73,6 +73,15 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   }, [recipe.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadCookSummary(); }, [loadCookSummary, historyRefresh]);
 
+  // Prints just the recipe (see the print styles in App.css). The page title is
+  // what browsers suggest as the file name for "Save as PDF".
+  const handlePrint = () => {
+    const previousTitle = document.title;
+    document.title = recipe.title;
+    window.print();
+    document.title = previousTitle;
+  };
+
   // A cook logged or changed with the Cooked today button: the history reloads
   // from its first page (the summary follows from historyRefresh).
   const handleCookLogged = () => setHistoryRefresh((k) => k + 1);
@@ -125,6 +134,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
             {recipe.i_favorited ? '♥ Favorited' : '♡ Favorite'}
           </button>
         )}
+        <button type="button" className="btn btn-secondary" onClick={handlePrint}>Print</button>
         {/* Only the person who added a recipe (or an admin) can change or delete it. */}
         {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
         {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
