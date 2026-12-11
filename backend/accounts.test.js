@@ -354,9 +354,15 @@ test('forgot-password is rate limited per address without revealing it', async (
   const limited = await startServer({ env: { ADMIN_EMAIL: 'lim2@example.com' } });
   try {
     await createClient(limited.base).post('/api/auth/accept-invite', { token: limited.tokenFor('lim2@example.com'), username: 'limtwo', password: STRONG });
+    const before = limited.mailsTo('lim2@example.com').length;
     for (let i = 0; i < 6; i++) {
       assert.strictEqual((await createClient(limited.base).post('/api/auth/forgot', { email: 'lim2@example.com' })).status, 200);
     }
+    // Reset emails are sent after the reply (so timing can't reveal who has an
+    // account), so wait for the first 3 to land, then give any wrongly sent 4th
+    // a moment to show up before counting.
+    await limited.waitForMails('lim2@example.com', before + 3);
+    await new Promise((r) => setTimeout(r, 300));
     const resets = limited.mailsTo('lim2@example.com').filter((m) => /Reset your/.test(m.subject));
     assert.strictEqual(resets.length, 3, 'only the first 3 requests send mail');
   } finally {
