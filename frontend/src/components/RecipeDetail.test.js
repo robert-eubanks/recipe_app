@@ -32,7 +32,7 @@ async function render(props = {}, recipe = baseRecipe) {
       onUpdate={vi.fn()}
       onDelete={vi.fn()}
       onRate={vi.fn()}
-      onCooksChanged={vi.fn()}
+      onCookCountChange={vi.fn()}
       {...props}
     />
   );
@@ -54,7 +54,7 @@ test("someone else's recipe shows no Edit or Delete, but you can still log a coo
   await render();
   expect(byText(view.container, 'button', 'Edit')).toBeUndefined();
   expect(byText(view.container, 'button', 'Delete')).toBeUndefined();
-  expect(byText(view.container, 'button', 'Cooked Today')).toBeDefined();
+  expect(byText(view.container, 'button', 'Cooked today')).toBeDefined();
 });
 
 test('your own recipe (or any recipe, as an admin) shows Edit and Delete', async () => {
@@ -276,3 +276,73 @@ test('no favorites line when nobody has favorited a recipe', async () => {
   expect(q('.recipe-favorites')).toBeNull();
 });
 
+
+// ---- cook count ----
+
+test('the cook total is passed up so lists update without reloading every recipe', async () => {
+  const onCookCountChange = vi.fn();
+  await render({ onCookCountChange });
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith('/cooks/summary')) return Promise.resolve({ data: { total: 3, my_count: 1, my_latest: null, cooked_by: [] } });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  view.unmount();
+  view = mount(
+    <RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} onCookCountChange={onCookCountChange} />
+  );
+  await flush();
+  expect(axios.get).toHaveBeenCalledWith('/api/recipes/7/cooks/summary');
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 3);
+});
+
+test('deleting a cook on page 2 of the history stays on page 2', async () => {
+  const entries = (ids) => ids.map((id) => ({ id, cooked_on: `2026-10-${String(id).padStart(2, '0')}`, review: null, cooked_by: 'bob', can_delete: true }));
+  axios.get.mockImplementation((url, opts) => {
+    if (url.endsWith('/cooks/summary')) return Promise.resolve({ data: { total: 8, my_count: 8, my_latest: null, cooked_by: [] } });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    const page = opts?.params?.page || 1;
+    return Promise.resolve({ data: page === 1
+      ? { entries: entries([1, 2, 3, 4, 5]), total: 8, page: 1, limit: 5, pages: 2 }
+      : { entries: entries([6, 7, 8]), total: 8, page: 2, limit: 5, pages: 2 } });
+  });
+  axios.delete.mockResolvedValue({});
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  view = mount(<RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} />);
+  await flush();
+  click(byText(view.container, 'button', 'Older ›'));
+  await flush();
+  expect(view.container.textContent).toContain('Page 2 of 2');
+  click(view.container.querySelector('.cook-history-delete'));
+  await flush();
+  await flush();
+  expect(axios.delete).toHaveBeenCalledWith('/api/cooks/6');
+  expect(view.container.textContent).toContain('Page 2 of 2');
+  window.confirm.mockRestore();
+});
+
+test('an older summary response that arrives late is ignored', async () => {
+  let resolveFirst;
+  let calls = 0;
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith('/cooks/summary')) {
+      calls += 1;
+      if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve({ data: { total: 0, my_count: 0, my_latest: null, cooked_by: [] } });
+    }
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  axios.post.mockResolvedValue({ data: { id: 5, cooked_on: '2026-11-01', review: null } });
+  const onCookCountChange = vi.fn();
+  view = mount(<RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} onCookCountChange={onCookCountChange} />);
+  await flush();
+  // A second load starts (after logging a cook) and finishes first.
+  click(byText(view.container, 'button', 'Cooked today'));
+  await flush();
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0);
+  // Now the first, older request comes back claiming 1 cook: it must not win.
+  resolveFirst({ data: { total: 1, my_count: 1, my_latest: null, cooked_by: [] } });
+  await flush();
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0);
+});

@@ -345,6 +345,7 @@
 
 .recipe-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -404,6 +405,23 @@
 .cook-history-review { margin: 6px 0 0; white-space: pre-wrap; }
 .cook-history-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
 .cook-history-pager .btn { width: auto; }
+.cook-history-summary { margin: 0 0 10px; color: #555; font-size: 14px; }
+.cook-history-summary p { margin: 2px 0; }
+.cook-history-note-form textarea { width: 100%; margin-top: 6px; }
+.cook-history-note-form .btn { width: auto; margin: 6px 6px 0 0; }
+.cook-history-note-link { background: none; border: none; color: #8a4b5c; cursor: pointer; font-size: 13px; padding: 0 4px; }
+/* The bar shown after logging a cook sits on its own line under the buttons. */
+.cooked-bar { order: 10; flex-basis: 100%; background: #f7f3ec; border: 1px solid #e8dfd0; border-radius: 6px; padding: 8px 12px; }
+.cooked-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cooked-bar-row + .cooked-bar-row, .cooked-bar-note-form { margin-top: 8px; }
+.cooked-bar-message { font-weight: 600; }
+.cooked-bar-note { margin: 6px 0 0; white-space: pre-wrap; color: #555; }
+.cooked-bar-note-form textarea { width: 100%; }
+.cooked-bar-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.cooked-bar-close { margin-left: auto; }
+.recipe-actions .link-button, .link-button { background: none; border: none; color: #8a4b5c; text-decoration: underline; cursor: pointer; padding: 2px 4px; font-size: 14px; }
+.link-button:disabled { opacity: 0.5; cursor: default; }
+.cooked-today-done { color: #2e7d32; }
 .recipe-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .recipe-tag { background: #f0ebe3; border-radius: 12px; padding: 2px 10px; font-size: 0.85em; }
 

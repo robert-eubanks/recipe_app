@@ -1,5 +1,6 @@
 const { HttpError } = require('./errors');
 const { canModifyRecipe } = require('./permissions');
+const { activityFilter, HIDDEN_NAME } = require('./visibility');
 
 // ---- Reading ----
 
@@ -19,15 +20,16 @@ const recipeExtrasSql = (userId) => `
   (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS i_favorited,
   (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS in_my_box`;
 
-// Who favorited a recipe, oldest first. Visible to everyone for now; when groups
-// exist, the rule for who may see these names belongs here, in one place.
-async function attachFavoriters(db, recipe) {
+// Who favorited a recipe, oldest first. Names the viewer may not see (see
+// visibility.js) are replaced, so the list still matches the count.
+async function attachFavoriters(db, recipe, viewer) {
   const rows = await db.all(
-    `SELECT u.username FROM recipe_favorites f JOIN users u ON u.id = f.user_id
+    `SELECT f.user_id, u.username FROM recipe_favorites f JOIN users u ON u.id = f.user_id
      WHERE f.recipe_id = ? AND u.username IS NOT NULL ORDER BY f.created_at, u.username`,
     [recipe.id]
   );
-  recipe.favorited_by = rows.map((r) => r.username);
+  const canSee = await activityFilter(db, viewer);
+  recipe.favorited_by = rows.map((r) => (canSee(r.user_id) ? r.username : HIDDEN_NAME));
   return recipe;
 }
 

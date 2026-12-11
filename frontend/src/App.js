@@ -270,6 +270,16 @@ function App() {
     }
   };
 
+  // Keeps a recipe's cook count current after a cook is logged, moved or removed,
+  // without reloading every recipe. Leaves state untouched when nothing changed.
+  const handleCookCountChange = (recipeId, count) => {
+    setRecipes((prev) => {
+      const current = prev.find((r) => r.id === recipeId);
+      if (!current || current.cook_count === count) return prev;
+      return prev.map((r) => (r.id === recipeId ? { ...r, cook_count: count } : r));
+    });
+  };
+
   // Favorites a recipe (which also puts it in your box) or removes the favorite.
   const handleToggleFavorite = async (recipeId, favorite) => {
     try {
@@ -528,7 +538,7 @@ function App() {
                   onToggleBox={handleToggleBox}
                   onToggleFavorite={handleToggleFavorite}
                   onDelete={handleDeleteRecipe}
-                  onCooksChanged={loadRecipes}
+                  onCookCountChange={handleCookCountChange}
                 />
               ) : recipesLoaded && !loading ? (
                 <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
