@@ -4,6 +4,7 @@ import './App.css';
 import RecipeGrid from './components/RecipeGrid';
 import RecipeIndex from './components/RecipeIndex';
 import MyCooking from './components/MyCooking';
+import RecipeNav from './components/RecipeNav';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
@@ -544,9 +545,12 @@ function App() {
             <RecipeForm categories={categories} onSubmit={handleAddRecipe} onCancel={goBack} />
           ) : screen === 'recipe' ? (
             <>
-              <button type="button" className="back-link" onClick={goBack}>
-                ← Back to list
-              </button>
+              <div className="recipe-top-bar">
+                <button type="button" className="back-link" onClick={goBack}>
+                  ← Back to list
+                </button>
+                {selectedRecipe && <RecipeNav recipes={recipes} recipe={selectedRecipe} onSelectRecipe={handleSelectRecipe} />}
+              </div>
               {selectedRecipe ? (
                 <RecipeDetail
                   key={selectedRecipe.id}
