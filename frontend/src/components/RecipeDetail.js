@@ -7,7 +7,7 @@ import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onCooksChanged }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCooksChanged }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -90,19 +90,28 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
       {/* At the top, where they're found without scrolling past comments and history. */}
       <div className="recipe-actions">
         <button type="button" className="btn btn-primary" onClick={() => setIsLogging(true)}>Cooked Today</button>
-        {/* Recipes you added are always in your box, so there is nothing to toggle. */}
-        {recipe.owned_by_me && <span className="recipe-box-note">In your recipe box (you added it)</span>}
-        {onToggleBox && !recipe.owned_by_me && (
-          recipe.box_added ? (
+        {onToggleBox && (
+          recipe.in_my_box ? (
             <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
           ) : (
             <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, true)}>Add to my recipe box</button>
           )
         )}
+        {onToggleFavorite && (
+          <button type="button" className={`btn ${recipe.i_favorited ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.i_favorited} onClick={() => onToggleFavorite(recipe.id, !recipe.i_favorited)}>
+            {recipe.i_favorited ? '♥ Favorited' : '♡ Favorite'}
+          </button>
+        )}
         {/* Only the person who added a recipe (or an admin) can change or delete it. */}
         {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
         {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
       </div>
+      {recipe.fav_count > 0 && (
+        <p className="recipe-favorites">
+          ♥ {recipe.fav_count} {recipe.fav_count === 1 ? 'favorite' : 'favorites'}
+          {recipe.favorited_by?.length > 0 && <> · Favorited by {recipe.favorited_by.join(', ')}</>}
+        </p>
+      )}
       <Layout recipe={recipe} onRatingChange={handleRate} />
       <Comments recipeId={recipe.id} />
       <CookHistory recipeId={recipe.id} refreshKey={historyRefresh} onChange={onCooksChanged} />
