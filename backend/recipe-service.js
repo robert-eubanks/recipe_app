@@ -5,7 +5,7 @@ const { canModifyRecipe } = require('./permissions');
 
 // Per-recipe extras shared by the list, detail and search queries: who added it,
 // the average rating across everyone, this user's own rating, comment count,
-// and whether the recipe is in this user's recipe box (own recipes always are).
+// whether the recipe is in this user's recipe box, and its favorites.
 const OWNER_JOIN = 'LEFT JOIN users ou ON ou.id = r.owner_id';
 const recipeExtrasSql = (userId) => `
   ou.username AS owner_username,
@@ -15,8 +15,21 @@ const recipeExtrasSql = (userId) => `
   (SELECT COUNT(*) FROM comments WHERE recipe_id = r.id) AS comment_count,
   (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS box_added,
   (r.owner_id = ${Number(userId)}) AS owned_by_me,
-  CASE WHEN r.owner_id = ${Number(userId)} OR EXISTS (SELECT 1 FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)})
-       THEN 1 ELSE 0 END AS in_my_box`;
+  (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = r.id) AS fav_count,
+  (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS i_favorited,
+  (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS in_my_box`;
+
+// Who favorited a recipe, oldest first. Visible to everyone for now; when groups
+// exist, the rule for who may see these names belongs here, in one place.
+async function attachFavoriters(db, recipe) {
+  const rows = await db.all(
+    `SELECT u.username FROM recipe_favorites f JOIN users u ON u.id = f.user_id
+     WHERE f.recipe_id = ? AND u.username IS NOT NULL ORDER BY f.created_at, u.username`,
+    [recipe.id]
+  );
+  recipe.favorited_by = rows.map((r) => r.username);
+  return recipe;
+}
 
 const CHUNK = 500; // stays well under SQLite's bound-variable limit
 
@@ -199,7 +212,7 @@ async function setRecipeTags(tx, recipeId, names) {
 const likePattern = (q) => `%${String(q).replace(/[\\%_]/g, '\\$&')}%`;
 
 module.exports = {
-  OWNER_JOIN, recipeExtrasSql, attachDetails, shapeRecipe,
+  OWNER_JOIN, recipeExtrasSql, attachDetails, attachFavoriters, shapeRecipe,
   MAX_COMMENT_LENGTH, MAX_IMAGE_CREDIT_LENGTH, TEXT_FIELDS, isWebUrl, readRecipeFields, validateRating, parseTags,
   insertItems, replaceItems, setRecipeTags, likePattern,
 };

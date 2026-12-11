@@ -245,8 +245,34 @@ test('a recipe someone else added gets an add button to your recipe box, and rem
   expect(onToggleBox).toHaveBeenLastCalledWith(7, false);
 });
 
-test('your own recipe shows no box button, only that it is in your box', async () => {
-  await render({ onToggleBox: vi.fn() }, { ...baseRecipe, owned_by_me: 1, in_my_box: 1, box_added: 0, can_edit: true });
-  expect([...view.container.querySelectorAll('button')].map((b) => b.textContent)).not.toEqual(expect.arrayContaining([expect.stringMatching(/recipe box/)]));
-  expect(q('.recipe-box-note').textContent).toContain('In your recipe box');
+test('your own recipe can be taken out of your box like any other', async () => {
+  const onToggleBox = vi.fn();
+  await render({ onToggleBox }, { ...baseRecipe, owned_by_me: 1, in_my_box: 1, box_added: 0, can_edit: true });
+  const remove = [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Remove from my recipe box');
+  expect(remove).toBeDefined();
+  click(remove);
+  expect(onToggleBox).toHaveBeenCalledWith(7, false);
 });
+
+test('the favorite button shows the count and who favorited, and toggles', async () => {
+  const onToggleFavorite = vi.fn();
+  await render({ onToggleFavorite }, { ...baseRecipe, fav_count: 2, i_favorited: 0, favorited_by: ['bob', 'fan'] });
+  expect(q('.recipe-favorites').textContent).toContain('2 favorites');
+  expect(q('.recipe-favorites').textContent).toContain('Favorited by bob, fan');
+  const fav = byText(view.container, 'button', '♡ Favorite');
+  click(fav);
+  expect(onToggleFavorite).toHaveBeenLastCalledWith(7, true);
+});
+
+test('unfavoriting from the recipe page, and no favorites line when there are none', async () => {
+  const onToggleFavorite = vi.fn();
+  await render({ onToggleFavorite }, { ...baseRecipe, fav_count: 1, i_favorited: 1, favorited_by: ['you'] });
+  click(byText(view.container, 'button', '♥ Favorited'));
+  expect(onToggleFavorite).toHaveBeenLastCalledWith(7, false);
+});
+
+test('no favorites line when nobody has favorited a recipe', async () => {
+  await render({ onToggleFavorite: vi.fn() }, { ...baseRecipe, fav_count: 0, i_favorited: 0, favorited_by: [] });
+  expect(q('.recipe-favorites')).toBeNull();
+});
+

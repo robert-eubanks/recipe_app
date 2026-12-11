@@ -213,9 +213,83 @@ test('each person has a recipe box: their own recipes plus any they explicitly a
   assert.deepStrictEqual(removed.body, { box_added: false, in_my_box: false });
   assert.strictEqual((await alice.get(`/api/recipes/${bobRecipe}`)).body.in_my_box, 0);
 
-  // Taking your own recipe out of the box is not a thing: it stays, since you added it.
-  const ownStill = await alice.put(`/api/recipes/${aliceRecipe}/box`, { in_box: false });
-  assert.deepStrictEqual(ownStill.body, { box_added: false, in_my_box: true });
+  // Your own recipe is in your box when you add it, and you can take it out. The
+  // recipe itself is untouched: it still exists and Alice still owns it.
+  const ownOut = await alice.put(`/api/recipes/${aliceRecipe}/box`, { in_box: false });
+  assert.deepStrictEqual(ownOut.body, { box_added: false, in_my_box: false });
+  const stillThere = await alice.get(`/api/recipes/${aliceRecipe}`);
+  assert.strictEqual(stillThere.status, 200);
+  assert.strictEqual(stillThere.body.owned_by_me, 1);
+  assert.strictEqual(stillThere.body.in_my_box, 0);
+});
+
+test('a recipe you create starts in your box, and you can remove it', async () => {
+  const id = (await alice.post('/api/recipes', body('Starts boxed'))).body.id;
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).body.in_my_box, 1);
+  await alice.put(`/api/recipes/${id}/box`, { in_box: false });
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).body.in_my_box, 0);
+});
+
+// ---- favorites ----
+
+test('favoriting puts a recipe in your box; unfavoriting leaves the box alone', async () => {
+  await admin.post('/api/admin/users', { email: 'fan@example.com' });
+  const fan = createClient(server.base);
+  await fan.post('/api/auth/accept-invite', { token: server.tokenFor('fan@example.com'), username: 'fan', password: PASSWORD });
+  const id = (await alice.post('/api/recipes', body('Favorite me'))).body.id;
+
+  const fav = await fan.put(`/api/recipes/${id}/favorite`, { favorite: true });
+  assert.strictEqual(fav.status, 200);
+  assert.deepStrictEqual(fav.body, { fav_count: 1, i_favorited: true, in_my_box: true, favorited_by: ['fan'] });
+
+  // Favoriting twice is harmless.
+  assert.strictEqual((await fan.put(`/api/recipes/${id}/favorite`, { favorite: true })).body.fav_count, 1);
+
+  // Remove from the box, then unfavorite: the favorite goes, and the box stays as it was.
+  await fan.put(`/api/recipes/${id}/box`, { in_box: false });
+  const unfav = await fan.put(`/api/recipes/${id}/favorite`, { favorite: false });
+  assert.deepStrictEqual(unfav.body, { fav_count: 0, i_favorited: false, in_my_box: false, favorited_by: [] });
+
+  // Taking a recipe out of your box does not unfavorite it.
+  await fan.put(`/api/recipes/${id}/favorite`, { favorite: true });
+  await fan.put(`/api/recipes/${id}/box`, { in_box: false });
+  const detail = (await fan.get(`/api/recipes/${id}`)).body;
+  assert.strictEqual(detail.i_favorited, 1);
+  assert.strictEqual(detail.in_my_box, 0);
+});
+
+test('everyone sees the favorite count and who favorited, on the recipe page', async () => {
+  const bob = createClient(server.base);
+  const fan = createClient(server.base);
+  await admin.post('/api/admin/users', { email: 'bob2@example.com' });
+  await bob.post('/api/auth/accept-invite', { token: server.tokenFor('bob2@example.com'), username: 'bob2', password: PASSWORD });
+  await admin.post('/api/admin/users', { email: 'fan2@example.com' });
+  await fan.post('/api/auth/accept-invite', { token: server.tokenFor('fan2@example.com'), username: 'fan2', password: PASSWORD });
+  const id = (await alice.post('/api/recipes', body('Who favorited'))).body.id;
+  await bob.put(`/api/recipes/${id}/favorite`, { favorite: true });
+  await fan.put(`/api/recipes/${id}/favorite`, { favorite: true });
+
+  const seenByAlice = (await alice.get(`/api/recipes/${id}`)).body;
+  assert.strictEqual(seenByAlice.fav_count, 2);
+  assert.strictEqual(seenByAlice.i_favorited, 0);
+  assert.deepStrictEqual(seenByAlice.favorited_by, ['bob2', 'fan2']);
+  // The list view gives the count only; names are on the recipe page.
+  const listed = (await alice.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.strictEqual(listed.fav_count, 2);
+  assert.strictEqual(listed.favorited_by, undefined);
+});
+
+test('favorites need a true/false value and a recipe that exists', async () => {
+  const id = (await alice.post('/api/recipes', body('Favorite validation'))).body.id;
+  assert.strictEqual((await alice.put(`/api/recipes/${id}/favorite`, { favorite: 'yes' })).status, 400);
+  assert.strictEqual((await alice.put('/api/recipes/99999/favorite', { favorite: true })).status, 404);
+});
+
+test('deleting a recipe removes its favorites and box entries', async () => {
+  const id = (await alice.post('/api/recipes', body('Delete favorite'))).body.id;
+  await alice.put(`/api/recipes/${id}/favorite`, { favorite: true });
+  assert.strictEqual((await alice.delete(`/api/recipes/${id}`)).status, 200);
+  assert.strictEqual((await alice.get(`/api/recipes/${id}`)).status, 404);
 });
 
 test('the recipe box needs a true/false value and a recipe that exists', async () => {

@@ -70,6 +70,7 @@ function createRecipesRouter({ db, uploadsDir }) {
     );
     if (!recipe) throw new HttpError(404, 'Recipe not found');
     await svc.attachDetails(db, [recipe]);
+    await svc.attachFavoriters(db, recipe);
     res.json(svc.shapeRecipe(recipe, req.user));
   }));
 
@@ -124,6 +125,8 @@ function createRecipesRouter({ db, uploadsDir }) {
         [req.user.id, ...Object.values(fields)]
       );
       const recipeId = result.lastID;
+      // The creator's recipe starts in their own box; they can remove it later.
+      await tx.run('INSERT INTO recipe_box (user_id, recipe_id) VALUES (?, ?)', [req.user.id, recipeId]);
       if (ratingValue) await tx.run('INSERT INTO ratings (recipe_id, user_id, value) VALUES (?, ?, ?)', [recipeId, req.user.id, ratingValue]);
       if (firstComment) await tx.run('INSERT INTO comments (recipe_id, user_id, body) VALUES (?, ?, ?)', [recipeId, req.user.id, firstComment]);
       await svc.insertItems(tx, 'ingredients', recipeId, ingredients || []);
@@ -183,7 +186,8 @@ function createRecipesRouter({ db, uploadsDir }) {
   }));
 
   // Adds or removes a recipe from the signed-in user's own recipe box. Any signed-in
-  // user can box any recipe. Recipes they added are always in their box.
+  // user can box any recipe, and can take any recipe out again, including their own.
+  // This only changes their box; the recipe itself is untouched.
   router.put('/recipes/:id/box', asyncHandler(async (req, res) => {
     const inBox = req.body?.in_box;
     if (typeof inBox !== 'boolean') throw new HttpError(400, 'in_box must be true or false');
@@ -196,11 +200,36 @@ function createRecipesRouter({ db, uploadsDir }) {
       await db.run('DELETE FROM recipe_box WHERE user_id = ? AND recipe_id = ?', [req.user.id, recipe.id]);
     }
     const row = await db.get(
-      `SELECT (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = ? AND user_id = ?) AS box_added,
-              CASE WHEN (SELECT owner_id FROM recipes WHERE id = ?) = ? THEN 1 ELSE 0 END AS owned`,
-      [recipe.id, req.user.id, recipe.id, req.user.id]
+      'SELECT COUNT(*) AS n FROM recipe_box WHERE recipe_id = ? AND user_id = ?',
+      [recipe.id, req.user.id]
     );
-    res.json({ box_added: row.box_added > 0, in_my_box: row.box_added > 0 || row.owned === 1 });
+    res.json({ box_added: row.n > 0, in_my_box: row.n > 0 });
+  }));
+
+  // Marks or unmarks a recipe as one of the signed-in user's favorites. Favoriting
+  // also puts it in their recipe box; unfavoriting leaves the box alone.
+  router.put('/recipes/:id/favorite', asyncHandler(async (req, res) => {
+    const favorite = req.body?.favorite;
+    if (typeof favorite !== 'boolean') throw new HttpError(400, 'favorite must be true or false');
+    const recipe = await db.get('SELECT id FROM recipes WHERE id = ?', [req.params.id]);
+    if (!recipe) throw new HttpError(404, 'Recipe not found');
+
+    if (favorite) {
+      await db.transaction(async (tx) => {
+        await tx.run('INSERT OR IGNORE INTO recipe_favorites (user_id, recipe_id) VALUES (?, ?)', [req.user.id, recipe.id]);
+        await tx.run('INSERT OR IGNORE INTO recipe_box (user_id, recipe_id) VALUES (?, ?)', [req.user.id, recipe.id]);
+      });
+    } else {
+      await db.run('DELETE FROM recipe_favorites WHERE user_id = ? AND recipe_id = ?', [req.user.id, recipe.id]);
+    }
+    const row = await db.get(
+      `SELECT (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = ?) AS fav_count,
+              (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = ? AND user_id = ?) AS i_favorited,
+              (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = ? AND user_id = ?) AS in_my_box`,
+      [recipe.id, recipe.id, req.user.id, recipe.id, req.user.id]
+    );
+    const { favorited_by } = await svc.attachFavoriters(db, { id: recipe.id });
+    res.json({ fav_count: row.fav_count, i_favorited: row.i_favorited > 0, in_my_box: row.in_my_box > 0, favorited_by });
   }));
 
   router.delete('/recipes/:id', requireEditor, asyncHandler(async (req, res) => {

@@ -270,6 +270,21 @@ function App() {
     }
   };
 
+  // Favorites a recipe (which also puts it in your box) or removes the favorite.
+  const handleToggleFavorite = async (recipeId, favorite) => {
+    try {
+      const res = await axios.put(`/api/recipes/${recipeId}/favorite`, { favorite });
+      const { fav_count, i_favorited, in_my_box, favorited_by } = res.data;
+      const apply = (r) => (r.id === recipeId ? { ...r, fav_count, i_favorited, in_my_box, favorited_by } : r);
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't update your favorite"));
+      console.error(err);
+    }
+  };
+
   // Saves your own rating, then shows the new average (which includes everyone's).
   const handleRateRecipe = async (recipeId, rating) => {
     try {
@@ -511,6 +526,7 @@ function App() {
                   onUpdate={handleUpdateRecipe}
                   onRate={handleRateRecipe}
                   onToggleBox={handleToggleBox}
+                  onToggleFavorite={handleToggleFavorite}
                   onDelete={handleDeleteRecipe}
                   onCooksChanged={loadRecipes}
                 />

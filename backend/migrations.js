@@ -178,6 +178,24 @@ const v3 = async (conn) => {
   await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_box_recipe ON recipe_box(recipe_id)');
 };
 
-const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }];
+// Recipe box is now fully user-controlled: every box entry is an explicit row, so
+// owners can remove their own recipes from their box too. Existing owners get a
+// row for each of their recipes, so their box looks the same as before.
+// Favorites: one row per person per recipe.
+const v4 = async (conn) => {
+  await conn.run(`
+    INSERT OR IGNORE INTO recipe_box (user_id, recipe_id)
+    SELECT owner_id, id FROM recipes WHERE owner_id IS NOT NULL`);
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS recipe_favorites (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, recipe_id)
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_favorites_recipe ON recipe_favorites(recipe_id)');
+};
+
+const MIGRATIONS = [{ version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }];
 
 module.exports = { MIGRATIONS };
