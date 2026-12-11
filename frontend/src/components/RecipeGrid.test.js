@@ -52,3 +52,16 @@ test('shows the average rating and how many people rated, only when rated', () =
   expect(cards[1].querySelector('.recipe-card-rating').getAttribute('aria-label')).toBe('Average rating 5.0 out of 5 from 1 rating');
   expect(cards[2].querySelector('.recipe-card-rating')).toBeNull();
 });
+
+test('shows how often and when a recipe was last cooked, and nothing for never-cooked', () => {
+  view = mount(<RecipeGrid recipes={[
+    { id: 1, title: 'Chili', cook_count: 3, last_cooked_on: '2026-10-12' },
+    { id: 2, title: 'Pie', cook_count: 1, last_cooked_on: '2026-09-01' },
+    { id: 3, title: 'Soup', cook_count: 0, last_cooked_on: null },
+  ]} onSelectRecipe={() => {}} />);
+  const lines = [...view.container.querySelectorAll('.recipe-card')].map((c) => c.querySelector('.recipe-card-cooked')?.textContent || null);
+  expect(lines[0]).toMatch(/^Cooked 3× · last /);
+  expect(lines[0]).toContain('2026');
+  expect(lines[1]).toMatch(/^Cooked once · last /);
+  expect(lines[2]).toBeNull();
+});

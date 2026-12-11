@@ -86,7 +86,7 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
           </span>
         </div>
         {onRatingChange && (
-          <div className="recipe-display-meta-row">
+          <div className="recipe-display-meta-row recipe-display-my-rating">
             <span className="recipe-display-meta-label">Your Rating</span>
             <span className="rating-summary">
               <StarRating rating={recipe.my_rating || 0} onChange={onRatingChange} />

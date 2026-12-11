@@ -91,6 +91,7 @@ async function cookSummary(db, recipeId, viewer) {
   );
   return {
     total: list.reduce((sum, p) => sum + p.count, 0),
+    last_cooked_on: list.reduce((latest, p) => (p.last_cooked_on > (latest || '') ? p.last_cooked_on : latest), null),
     my_count: me ? me.count : 0,
     my_last_cooked_on: me ? me.last_cooked_on : null,
     my_latest: mine || null,
@@ -218,6 +219,61 @@ function createCooksRouter({ db }) {
       throw err;
     }
     res.json(await readEntry(entry.id, req.user));
+  }));
+
+  // ---- Your own cooking ----
+  // Only entries you logged for yourself count here; ones you logged for someone
+  // else (an older typed name like "Grandma") are that person's cooks.
+  const OWN = 'cl.user_id = ? AND cl.cooked_by IS NULL';
+  const daysAgoUtc = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const NOT_LATELY_DAYS = 90;
+
+  // Your cooking journal, newest first, with the recipe each entry is for.
+  router.get('/me/cooks', asyncHandler(async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const { total } = await db.get(`SELECT COUNT(*) AS total FROM cook_log cl WHERE ${OWN}`, [req.user.id]);
+    const entries = await db.all(
+      `SELECT cl.id, cl.recipe_id, cl.cooked_on, cl.review, r.title, r.image_path
+       FROM cook_log cl JOIN recipes r ON r.id = cl.recipe_id
+       WHERE ${OWN} ORDER BY cl.cooked_on DESC, cl.id DESC LIMIT ? OFFSET ?`,
+      [req.user.id, limit, (page - 1) * limit]
+    );
+    res.json({ entries, total, page, limit, pages: Math.max(Math.ceil(total / limit), 1) });
+  }));
+
+  // Totals, your most-cooked recipes, and favorites you haven't made in a while.
+  router.get('/me/cooking', asyncHandler(async (req, res) => {
+    const uid = req.user.id;
+    const totals = await db.get(
+      `SELECT COUNT(*) AS total_cooks, COUNT(DISTINCT cl.recipe_id) AS recipes_cooked,
+              SUM(CASE WHEN cl.cooked_on >= ? THEN 1 ELSE 0 END) AS last_30_days
+       FROM cook_log cl WHERE ${OWN}`,
+      [daysAgoUtc(30), uid]
+    );
+    const mostCooked = await db.all(
+      `SELECT r.id, r.title, r.image_path, COUNT(*) AS count, MAX(cl.cooked_on) AS last_cooked_on
+       FROM cook_log cl JOIN recipes r ON r.id = cl.recipe_id
+       WHERE ${OWN} GROUP BY r.id ORDER BY count DESC, last_cooked_on DESC, r.title LIMIT 5`,
+      [uid]
+    );
+    const favoritesNotLately = await db.all(
+      `SELECT r.id, r.title, r.image_path,
+              (SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id AND ${OWN}) AS last_cooked_on
+       FROM recipe_favorites f JOIN recipes r ON r.id = f.recipe_id
+       WHERE f.user_id = ?
+         AND COALESCE((SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id AND ${OWN}), '') < ?
+       ORDER BY last_cooked_on IS NOT NULL, last_cooked_on, r.title LIMIT 10`,
+      [uid, uid, uid, daysAgoUtc(NOT_LATELY_DAYS)]
+    );
+    res.json({
+      total_cooks: totals.total_cooks,
+      recipes_cooked: totals.recipes_cooked,
+      last_30_days: totals.last_30_days || 0,
+      most_cooked: mostCooked,
+      favorites_not_lately: favoritesNotLately,
+      not_lately_days: NOT_LATELY_DAYS,
+    });
   }));
 
   router.delete('/cooks/:id', asyncHandler(async (req, res) => {

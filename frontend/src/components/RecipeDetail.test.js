@@ -283,7 +283,7 @@ test('the cook total is passed up so lists update without reloading every recipe
   const onCookCountChange = vi.fn();
   await render({ onCookCountChange });
   axios.get.mockImplementation((url) => {
-    if (url.endsWith('/cooks/summary')) return Promise.resolve({ data: { total: 3, my_count: 1, my_latest: null, cooked_by: [] } });
+    if (url.endsWith('/cooks/summary')) return Promise.resolve({ data: { total: 3, last_cooked_on: '2026-10-12', my_count: 1, my_latest: null, cooked_by: [] } });
     if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
   });
@@ -293,7 +293,7 @@ test('the cook total is passed up so lists update without reloading every recipe
   );
   await flush();
   expect(axios.get).toHaveBeenCalledWith('/api/recipes/7/cooks/summary');
-  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 3);
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 3, '2026-10-12');
 });
 
 test('deleting a cook on page 2 of the history stays on page 2', async () => {
@@ -328,7 +328,7 @@ test('an older summary response that arrives late is ignored', async () => {
     if (url.endsWith('/cooks/summary')) {
       calls += 1;
       if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
-      return Promise.resolve({ data: { total: 0, my_count: 0, my_latest: null, cooked_by: [] } });
+      return Promise.resolve({ data: { total: 0, last_cooked_on: null, my_count: 0, my_latest: null, cooked_by: [] } });
     }
     if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
@@ -340,9 +340,28 @@ test('an older summary response that arrives late is ignored', async () => {
   // A second load starts (after logging a cook) and finishes first.
   click(byText(view.container, 'button', 'Cooked today'));
   await flush();
-  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0);
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0, null);
   // Now the first, older request comes back claiming 1 cook: it must not win.
-  resolveFirst({ data: { total: 1, my_count: 1, my_latest: null, cooked_by: [] } });
+  resolveFirst({ data: { total: 1, last_cooked_on: '2026-11-01', my_count: 1, my_latest: null, cooked_by: [] } });
   await flush();
-  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0);
+  expect(onCookCountChange).toHaveBeenLastCalledWith(7, 0, null);
+});
+
+// ---- printing ----
+
+test('Print prints the page with the recipe title as the document title, then restores it', async () => {
+  await render();
+  document.title = 'Eat Me';
+  const titles = [];
+  const print = vi.spyOn(window, 'print').mockImplementation(() => titles.push(document.title));
+  click(byText(view.container, 'button', 'Print'));
+  expect(print).toHaveBeenCalled();
+  expect(titles).toEqual(['Osso Buco']);
+  expect(document.title).toBe('Eat Me');
+  print.mockRestore();
+});
+
+test('your own rating row is marked so it is left off a printout', async () => {
+  await render();
+  expect(q('.recipe-display-my-rating')).not.toBeNull();
 });

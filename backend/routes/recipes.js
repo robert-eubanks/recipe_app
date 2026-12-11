@@ -52,6 +52,7 @@ function createRecipesRouter({ db, uploadsDir }) {
     const recipes = await db.all(`
       SELECT r.*, c.name as category_name,
         (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
+        (SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id) AS last_cooked_on,
         ${svc.recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id

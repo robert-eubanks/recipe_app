@@ -1,7 +1,8 @@
 import React from 'react';
+import { formatDay } from '../utils/dates';
 
 // Card grid: photo (or a "Food" placeholder until a default image exists),
-// title, and category.
+// title, category, when it was last cooked, and its rating.
 function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found' }) {
   if (recipes.length === 0) {
     return <div className="recipe-grid-empty">{emptyMessage}</div>;
@@ -21,6 +22,11 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
             </div>
             <div className="recipe-card-title">{recipe.title}</div>
             <div className="recipe-card-category">{recipe.category_name || 'Uncategorized'}</div>
+            {recipe.cook_count > 0 && recipe.last_cooked_on && (
+              <div className="recipe-card-cooked">
+                Cooked {recipe.cook_count === 1 ? 'once' : `${recipe.cook_count}×`} · last {formatDay(recipe.last_cooked_on)}
+              </div>
+            )}
             {recipe.rating_count > 0 && (
               <div className="recipe-card-rating" aria-label={`Average rating ${Number(recipe.rating_avg).toFixed(1)} out of 5 from ${recipe.rating_count} ${recipe.rating_count === 1 ? 'rating' : 'ratings'}`}>
                 <span aria-hidden="true">★ {Number(recipe.rating_avg).toFixed(1)}</span>
