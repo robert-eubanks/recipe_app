@@ -12,6 +12,7 @@ import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
 import CookedFilter from './components/CookedFilter';
+import BulkMadeBar from './components/BulkMadeBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
 import ChangePassword from './components/ChangePassword';
@@ -75,6 +76,8 @@ function App() {
   const [sortBy, setSortBy] = useState(readSortChoice);
   const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while marking several as made
+  const [bulkNotice, setBulkNotice] = useState(null);
   const accountRef = useRef(null);
 
   // The screen is decided by the address (see utils/router.js). The recipe on
@@ -93,6 +96,13 @@ function App() {
     loadRecipes();
     loadCategories();
   }, []);
+
+  // Picking recipes to mark as made belongs to one list; leaving it or changing
+  // what it shows starts over.
+  useEffect(() => {
+    setBulkSelected(null);
+    setBulkNotice(null);
+  }, [route.url, cookedFilter]);
 
   // A save button is usually at the bottom of a long form, so bring a new error into view.
   useEffect(() => {
@@ -312,6 +322,35 @@ function App() {
     setSearchResults((prev) => (prev ? prev.map(apply) : prev));
   };
 
+  // Marks the picked recipes "We've made this" in one go.
+  const handleBulkMade = async (ids) => {
+    try {
+      const res = await axios.put('/api/made-before', { recipe_ids: ids, made: true });
+      const updates = new Map(res.data.recipes.map((r) => [r.id, r]));
+      const apply = (r) => {
+        const u = updates.get(r.id);
+        return u ? { ...r, made_before_count: u.made_before_count, i_made_before: u.i_made_before } : r;
+      };
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setBulkSelected(null);
+      setBulkNotice(`Marked ${ids.length === 1 ? '1 recipe' : `${ids.length} recipes`} "We've made this".`);
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't mark those recipes"));
+      console.error(err);
+    }
+  };
+
+  const toggleBulkPick = (id) => {
+    setBulkSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   // Puts a recipe on your menu or takes it off. The menu is private to you.
   const handleToggleMenu = async (recipeId, onMenu) => {
     try {
@@ -428,6 +467,13 @@ function App() {
       );
       return { heading: `My recipe box (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
+    if (route.name === 'favorites') {
+      const { shown, emptyMessage: empty } = filtered(
+        recipes.filter((r) => r.i_favorited),
+        'You have no favorites yet. Use the ♡ Favorite button on a recipe to add one.'
+      );
+      return { heading: `My favorites (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+    }
     if (route.name === 'new-uncooked') {
       // Not cooked by definition, so the cooked filter doesn't apply here.
       return {
@@ -453,6 +499,7 @@ function App() {
 
   const isAdmin = user?.role === 'admin';
   const menuCount = recipes.filter((r) => r.on_my_menu).length;
+  const favoriteCount = recipes.filter((r) => r.i_favorited).length;
   const screen = route.name === 'people' && !isAdmin ? 'home' : route.name;
 
   return (
@@ -522,6 +569,14 @@ function App() {
               onClick={() => go(paths.box())}
             >
               My recipe box
+            </button>
+
+            <button
+              type="button"
+              className={`sidebar-link ${route.name === 'favorites' ? 'active' : ''}`}
+              onClick={() => go(paths.favorites())}
+            >
+              My favorites{favoriteCount > 0 && ` (${favoriteCount})`}
             </button>
 
             <button
@@ -682,7 +737,25 @@ function App() {
                   )}
                 </div>
               </div>
-              <RecipeGrid recipes={gridRecipes} onSelectRecipe={handleSelectRecipe} emptyMessage={emptyMessage} />
+              {/* Only offered where something here isn't marked cooked yet. */}
+              {(bulkSelected || bulkNotice || gridRecipes.some((r) => !hasBeenCooked(r))) && (
+                <BulkMadeBar
+                  shown={gridRecipes}
+                  selected={bulkSelected}
+                  onStart={() => { setBulkNotice(null); setBulkSelected(new Set()); }}
+                  onChange={setBulkSelected}
+                  onCancel={() => setBulkSelected(null)}
+                  onMark={handleBulkMade}
+                  notice={bulkNotice}
+                />
+              )}
+              <RecipeGrid
+                recipes={gridRecipes}
+                onSelectRecipe={handleSelectRecipe}
+                emptyMessage={emptyMessage}
+                selected={bulkSelected}
+                onToggleSelected={toggleBulkPick}
+              />
               {footer}
             </section>
           )}

@@ -451,3 +451,59 @@ test('My menu and Shopping list are in the sidebar; the menu shows your recipes 
   expect(window.location.pathname).toBe('/shopping');
   expect(view.container.textContent).toContain('Your shopping list is empty');
 });
+
+test('My favorites lists the recipes you favorited, with the cooked filter', async () => {
+  const faved = recipes.map((r) => (r.id === 4 || r.id === 21 ? { ...r, i_favorited: 1 } : r));
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: faved });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    return Promise.resolve({ data: [] });
+  });
+  window.history.replaceState(null, '', '/');
+  view = mount(<App />);
+  await flush();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'My favorites (2)'));
+  expect(window.location.pathname).toBe('/favorites');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('My favorites (2)');
+  expect(cardTitles()).toEqual(['Fresh but cooked', 'Recipe 4']);
+  click(byText(view.container.querySelector('.cooked-filter'), 'button', 'Cooked'));
+  expect(cardTitles()).toEqual(['Fresh but cooked']);
+});
+
+test('several recipes can be marked "We\'ve made this" at once', async () => {
+  localStorage.setItem('recipe-cooked-filter', 'uncooked');
+  window.history.replaceState(null, '', '/category/2');
+  await renderApp();
+  expect(cardTitles()).toEqual(['Recipe 10', 'Recipe 12', 'Recipe 2', 'Recipe 4', 'Recipe 6', 'Recipe 8']);
+
+  click(byText(view.container, 'button', 'Mark several as made…'));
+  const boxes = () => [...view.container.querySelectorAll('.recipe-card-check')];
+  expect(boxes()).toHaveLength(6);
+  click(boxes()[0]);
+  click(boxes()[2]);
+  expect(view.container.querySelector('.bulk-made-count').textContent).toBe('2 selected');
+  expect(window.location.pathname).toBe('/category/2'); // ticking doesn't open the recipe
+
+  axios.put.mockResolvedValue({ data: { recipes: [10, 2].map((id) => ({ id, made_before_count: 1, i_made_before: true })) } });
+  click(byText(view.container, 'button', 'Mark 2 recipes "We\'ve made this"'));
+  await flush();
+  expect(axios.put).toHaveBeenCalledWith('/api/made-before', { recipe_ids: [10, 2], made: true });
+  expect(cardTitles()).toEqual(['Recipe 12', 'Recipe 4', 'Recipe 6', 'Recipe 8']); // now cooked, so filtered out
+  expect(boxes()).toHaveLength(0);
+  expect(view.container.querySelector('.bulk-made-notice').textContent).toBe('Marked 2 recipes "We\'ve made this".');
+});
+
+test('marking several is not offered when everything shown is already cooked, and Cancel leaves selecting', async () => {
+  localStorage.clear(); // default: Cooked
+  window.history.replaceState(null, '', '/all');
+  await renderApp();
+  expect(view.container.querySelector('.bulk-made-start')).toBeNull();
+
+  click(byText(view.container.querySelector('.cooked-filter'), 'button', 'All'));
+  click(byText(view.container, 'button', 'Mark several as made…'));
+  click(byText(view.container, 'button', `Select all ${cardTitles().length}`));
+  expect(view.container.querySelectorAll('.recipe-card-check:checked')).toHaveLength(cardTitles().length);
+  click(byText(view.container, 'button', 'Cancel'));
+  expect(view.container.querySelectorAll('.recipe-card-check')).toHaveLength(0);
+  expect(view.container.querySelector('.bulk-made-start')).not.toBeNull();
+});

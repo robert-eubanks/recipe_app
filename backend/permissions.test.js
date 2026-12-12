@@ -20,6 +20,7 @@ async function signUp(email, username, role) {
 }
 const addRecipe = async (client, title, extra) => (await client.post('/api/recipes', recipeBody(title, extra))).body.id;
 const getRecipe = async (client, id) => (await client.get(`/api/recipes/${id}`)).body;
+const listedFor = async (client, id) => (await client.get('/api/recipes')).body.find((r) => r.id === id);
 
 test.before(async () => {
   server = await startServer({ env: { ADMIN_EMAIL: 'boss@example.com' } });
@@ -603,4 +604,36 @@ test('"We\'ve made this" checks its input and the recipe', async () => {
   await bob.put(`/api/recipes/${id}/made-before`, { made: true });
   await alice.delete(`/api/recipes/${id}`);
   assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM recipe_made_before WHERE recipe_id = ?', [id]))[0].n, 0);
+});
+
+test('"We\'ve made this" can mark many recipes at once, all or nothing', async () => {
+  const ids = [await addRecipe(alice, 'Bulk one'), await addRecipe(alice, 'Bulk two'), await addRecipe(bob, 'Bulk three')];
+  await alice.put(`/api/recipes/${ids[0]}/made-before`, { made: true });
+
+  const marked = await bob.put('/api/made-before', { recipe_ids: [...ids, ids[0]], made: true });
+  assert.strictEqual(marked.status, 200);
+  assert.deepStrictEqual(marked.body.recipes.sort((a, b) => a.id - b.id), [
+    { id: ids[0], made_before_count: 2, i_made_before: true },
+    { id: ids[1], made_before_count: 1, i_made_before: true },
+    { id: ids[2], made_before_count: 1, i_made_before: true },
+  ]);
+  const mine = await server.sql('SELECT recipe_id FROM recipe_made_before WHERE user_id = (SELECT id FROM users WHERE username = ?) ORDER BY recipe_id', ['bob']);
+  assert.deepStrictEqual(mine.map((r) => r.recipe_id).filter((id) => ids.includes(id)), ids);
+
+  // An unknown id changes nothing.
+  assert.strictEqual((await bob.put('/api/made-before', { recipe_ids: [ids[0], 999999], made: false })).status, 404);
+  assert.strictEqual((await listedFor(bob, ids[0])).i_made_before, 1);
+
+  // Unmarking removes only your own marks.
+  const unmarked = await bob.put('/api/made-before', { recipe_ids: ids, made: false });
+  assert.strictEqual(unmarked.body.recipes.find((r) => r.id === ids[0]).made_before_count, 1);
+  assert.strictEqual((await listedFor(alice, ids[0])).i_made_before, 1);
+  assert.strictEqual((await listedFor(bob, ids[1])).made_before_count, 0);
+
+  // Bad input.
+  for (const body of [{ recipe_ids: ids }, { recipe_ids: [], made: true }, { recipe_ids: 'x', made: true }, { recipe_ids: ['1'], made: true }, { recipe_ids: [0], made: true }]) {
+    assert.strictEqual((await bob.put('/api/made-before', body)).status, 400, JSON.stringify(body));
+  }
+  const tooMany = Array.from({ length: 501 }, (_, i) => i + 1);
+  assert.strictEqual((await bob.put('/api/made-before', { recipe_ids: tooMany, made: true })).status, 400);
 });

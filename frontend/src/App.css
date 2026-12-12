@@ -689,3 +689,13 @@
   .recipe-display-link { color: black; text-decoration: none; word-break: break-all; }
   .recipe-tag { border: 1px solid #999; background: none; }
 }
+
+/* Marking several recipes "We've made this" at once */
+.bulk-made-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
+.bulk-made-bar-active { background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 8px; padding: 8px 12px; position: sticky; top: 0; z-index: 2; }
+.bulk-made-count { font-weight: 600; color: #444; margin-right: auto; }
+.bulk-made-notice { color: #6b7a5e; font-size: 14px; }
+.recipe-card-selectable { position: relative; }
+.recipe-card-check { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; accent-color: #9c4a3c; z-index: 1; }
+.recipe-card-checked { outline: 3px solid #9c4a3c; outline-offset: -3px; }
+@media print { .bulk-made-bar { display: none; } }

@@ -3,7 +3,9 @@ import { formatDay } from '../utils/dates';
 
 // Card grid: photo (or a "Food" placeholder until a default image exists),
 // title, category, when it was last cooked, and its rating.
-function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found' }) {
+// With `selected` (a Set of ids), each card is a checkbox instead of a link,
+// for picking several recipes at once (see BulkMadeBar).
+function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found', selected = null, onToggleSelected }) {
   if (recipes.length === 0) {
     return <div className="recipe-grid-empty">{emptyMessage}</div>;
   }
@@ -12,7 +14,7 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
     <ul className="recipe-grid">
       {recipes.map((recipe) => (
         <li key={recipe.id}>
-          <button type="button" className="recipe-card" onClick={() => onSelectRecipe(recipe)}>
+          <CardShell recipe={recipe} onSelectRecipe={onSelectRecipe} selected={selected} onToggleSelected={onToggleSelected}>
             <div className="recipe-card-image">
               {recipe.image_path ? (
                 <img src={recipe.image_path} alt="" loading="lazy" />
@@ -36,10 +38,33 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
                 <span className="recipe-card-rating-count" aria-hidden="true"> ({recipe.rating_count})</span>
               </div>
             )}
-          </button>
+          </CardShell>
         </li>
       ))}
     </ul>
+  );
+}
+
+function CardShell({ recipe, onSelectRecipe, selected, onToggleSelected, children }) {
+  if (!selected) {
+    return (
+      <button type="button" className="recipe-card" onClick={() => onSelectRecipe(recipe)}>
+        {children}
+      </button>
+    );
+  }
+  const checked = selected.has(recipe.id);
+  return (
+    <label className={`recipe-card recipe-card-selectable ${checked ? 'recipe-card-checked' : ''}`}>
+      <input
+        type="checkbox"
+        className="recipe-card-check"
+        checked={checked}
+        onChange={() => onToggleSelected(recipe.id)}
+        aria-label={`Select ${recipe.title}`}
+      />
+      {children}
+    </label>
   );
 }
 
