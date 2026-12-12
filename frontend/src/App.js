@@ -4,6 +4,8 @@ import './App.css';
 import RecipeGrid from './components/RecipeGrid';
 import RecipeIndex from './components/RecipeIndex';
 import MyCooking from './components/MyCooking';
+import MyMenu from './components/MyMenu';
+import ShoppingList from './components/ShoppingList';
 import RecipeNav from './components/RecipeNav';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
@@ -310,6 +312,33 @@ function App() {
     setSearchResults((prev) => (prev ? prev.map(apply) : prev));
   };
 
+  // Puts a recipe on your menu or takes it off. The menu is private to you.
+  const handleToggleMenu = async (recipeId, onMenu) => {
+    try {
+      const res = await axios.put(`/api/recipes/${recipeId}/menu`, { on_menu: onMenu });
+      const apply = (r) => (r.id === recipeId ? { ...r, on_my_menu: res.data.on_my_menu } : r);
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't update your menu"));
+      console.error(err);
+    }
+  };
+
+  const handleClearMenu = async () => {
+    try {
+      await axios.delete('/api/menu');
+      const apply = (r) => (r.on_my_menu ? { ...r, on_my_menu: false } : r);
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't clear your menu"));
+      console.error(err);
+    }
+  };
+
   // Favorites a recipe (which also puts it in your box) or removes the favorite.
   const handleToggleFavorite = async (recipeId, favorite) => {
     try {
@@ -423,6 +452,7 @@ function App() {
   }
 
   const isAdmin = user?.role === 'admin';
+  const menuCount = recipes.filter((r) => r.on_my_menu).length;
   const screen = route.name === 'people' && !isAdmin ? 'home' : route.name;
 
   return (
@@ -500,6 +530,22 @@ function App() {
               onClick={() => go(paths.cooking())}
             >
               My cooking
+            </button>
+
+            <button
+              type="button"
+              className={`sidebar-link ${route.name === 'menu' ? 'active' : ''}`}
+              onClick={() => go(paths.menu())}
+            >
+              My menu{menuCount > 0 && ` (${menuCount})`}
+            </button>
+
+            <button
+              type="button"
+              className={`sidebar-link ${route.name === 'shopping' ? 'active' : ''}`}
+              onClick={() => go(paths.shopping())}
+            >
+              Shopping list
             </button>
 
             <button
@@ -590,6 +636,8 @@ function App() {
                   onRate={handleRateRecipe}
                   onToggleBox={handleToggleBox}
                   onToggleFavorite={handleToggleFavorite}
+                  onToggleMenu={handleToggleMenu}
+                  onOpenShoppingList={() => go(paths.shopping())}
                   onDelete={handleDeleteRecipe}
                   onCookCountChange={handleCookCountChange}
                   onMadeBeforeChange={handleMadeBeforeChange}
@@ -598,6 +646,16 @@ function App() {
                 <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
               ) : null}
             </>
+          ) : screen === 'menu' ? (
+            <MyMenu
+              recipes={recipes}
+              onSelectRecipe={handleSelectRecipe}
+              onRemove={(id) => handleToggleMenu(id, false)}
+              onClear={handleClearMenu}
+              onOpenShoppingList={() => go(paths.shopping())}
+            />
+          ) : screen === 'shopping' ? (
+            <ShoppingList onSelectRecipe={handleSelectRecipe} />
           ) : screen === 'cooking' ? (
             <MyCooking onSelectRecipe={handleSelectRecipe} />
           ) : screen === 'index' ? (
