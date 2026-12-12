@@ -65,3 +65,8 @@ test('shows how often and when a recipe was last cooked, and nothing for never-c
   expect(lines[1]).toMatch(/^Cooked once · last /);
   expect(lines[2]).toBeNull();
 });
+
+test('a recipe marked "We\'ve made this" but never logged with a date says "Made before"', () => {
+  view = mount(<RecipeGrid recipes={[{ ...recipes[0], cook_count: 0, made_before_count: 2 }]} onSelectRecipe={() => {}} />);
+  expect(view.container.querySelector('.recipe-card-cooked').textContent).toBe('Made before');
+});

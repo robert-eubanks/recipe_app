@@ -365,3 +365,60 @@ test('your own rating row is marked so it is left off a printout', async () => {
   await render();
   expect(q('.recipe-display-my-rating')).not.toBeNull();
 });
+
+// ---- "We've made this" ----
+
+const summaryWith = (extra) => (url) => {
+  if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+  if (url.endsWith('/cooks/summary')) {
+    return Promise.resolve({ data: { total: 0, last_cooked_on: null, my_count: 0, my_latest: null, cooked_by: [], made_before: [], i_made_before: false, ...extra } });
+  }
+  return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+};
+
+test('"We\'ve made this" marks a never-logged recipe as cooked, with no date, and can be undone', async () => {
+  const onMadeBeforeChange = vi.fn();
+  await render({ onMadeBeforeChange });
+  axios.get.mockImplementation(summaryWith({}));
+  axios.put.mockResolvedValueOnce({ data: { made_before_count: 1, i_made_before: true, made_before: [{ name: 'me', is_me: true }] } });
+  click(byText(view.container, 'button', "We've made this"));
+  await flush();
+  expect(axios.put).toHaveBeenCalledWith('/api/recipes/7/made-before', { made: true });
+  expect(axios.post).not.toHaveBeenCalled(); // no dated cook is logged
+  expect(onMadeBeforeChange).toHaveBeenCalledWith(7, 1, true);
+  const pressed = byText(view.container, 'button', "✓ We've made this");
+  expect(pressed.getAttribute('aria-pressed')).toBe('true');
+  expect(q('.cook-history-summary').textContent).toContain('Made before (no date): you');
+
+  axios.put.mockResolvedValueOnce({ data: { made_before_count: 0, i_made_before: false, made_before: [] } });
+  click(pressed);
+  await flush();
+  expect(axios.put).toHaveBeenLastCalledWith('/api/recipes/7/made-before', { made: false });
+  expect(onMadeBeforeChange).toHaveBeenLastCalledWith(7, 0, false);
+  expect(byText(view.container, 'button', "We've made this")).toBeDefined();
+});
+
+test('"We\'ve made this" is not offered once someone has logged a dated cook', async () => {
+  axios.get.mockImplementation(summaryWith({ total: 2, cooked_by: [{ name: 'bob', count: 2, is_me: false }] }));
+  view = mount(<RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} />);
+  await flush();
+  expect(byText(view.container, 'button', "We've made this")).toBeUndefined();
+});
+
+test('your own "We\'ve made this" mark can still be undone after a dated cook', async () => {
+  axios.get.mockImplementation(summaryWith({ total: 1, cooked_by: [{ name: 'bob', count: 1 }], i_made_before: true, made_before: [{ name: 'me', is_me: true }] }));
+  view = mount(<RecipeDetail recipe={baseRecipe} categories={[]} onUpdate={vi.fn()} onDelete={vi.fn()} onRate={vi.fn()} />);
+  await flush();
+  expect(byText(view.container, 'button', "✓ We've made this")).toBeDefined();
+});
+
+test('a failed "We\'ve made this" says so and changes nothing', async () => {
+  const onMadeBeforeChange = vi.fn();
+  await render({ onMadeBeforeChange });
+  axios.put.mockRejectedValueOnce(new Error('offline'));
+  click(byText(view.container, 'button', "We've made this"));
+  await flush();
+  expect(q('.error-message').textContent).toContain("Couldn't save that");
+  expect(onMadeBeforeChange).not.toHaveBeenCalled();
+  expect(byText(view.container, 'button', "We've made this")).toBeDefined();
+});

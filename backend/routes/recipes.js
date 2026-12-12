@@ -48,12 +48,14 @@ function createRecipesRouter({ db, uploadsDir }) {
 
   // ---- reading ----
 
+  // How often anyone has cooked a recipe, and when last. Lists and search both
+  // carry it, so the Cooked / Not cooked yet filter works on either.
+  const COOK_TOTALS_SQL = `(SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
+        (SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id) AS last_cooked_on`;
+
   router.get('/recipes', asyncHandler(async (req, res) => {
     const recipes = await db.all(`
-      SELECT r.*, c.name as category_name,
-        (SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
-        (SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id) AS last_cooked_on,
-        ${svc.recipeExtrasSql(req.user.id)}
+      SELECT r.*, c.name as category_name, ${COOK_TOTALS_SQL}, ${svc.recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
       ${svc.OWNER_JOIN}
@@ -81,7 +83,7 @@ function createRecipesRouter({ db, uploadsDir }) {
     const pattern = svc.likePattern(q);
 
     let sql = `
-      SELECT r.*, c.name as category_name, ${svc.recipeExtrasSql(req.user.id)}
+      SELECT r.*, c.name as category_name, ${COOK_TOTALS_SQL}, ${svc.recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
       ${svc.OWNER_JOIN}

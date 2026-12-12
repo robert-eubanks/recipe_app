@@ -7,8 +7,9 @@ import CookHistory from './CookHistory';
 import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
+import { describeError } from '../utils/errors';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCookCountChange }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCookCountChange, onMadeBeforeChange }) {
   const [isEditing, setIsEditing] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [cookSummary, setCookSummary] = useState(null);
@@ -82,6 +83,28 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
     document.title = previousTitle;
   };
 
+  // "We've made this": marks the recipe as cooked by you at some point, with no
+  // date, so it counts as cooked without a made-up date in your journal. Only
+  // offered while nobody has logged a dated cook, or to undo your own mark.
+  const [markingMade, setMarkingMade] = useState(false);
+  const [madeError, setMadeError] = useState(null);
+  const showMadeBefore = cookSummary && (cookSummary.total === 0 || cookSummary.i_made_before);
+  const toggleMadeBefore = async () => {
+    if (markingMade) return;
+    setMarkingMade(true);
+    setMadeError(null);
+    try {
+      const res = await axios.put(`/api/recipes/${recipe.id}/made-before`, { made: !cookSummary.i_made_before });
+      const { made_before_count, i_made_before, made_before } = res.data;
+      setCookSummary((s) => (s ? { ...s, i_made_before, made_before } : s));
+      if (onMadeBeforeChange) onMadeBeforeChange(recipe.id, made_before_count, i_made_before);
+    } catch (err) {
+      setMadeError(describeError(err, "Couldn't save that"));
+    } finally {
+      setMarkingMade(false);
+    }
+  };
+
   // A cook logged or changed with the Cooked today button: the history reloads
   // from its first page (the summary follows from historyRefresh).
   const handleCookLogged = () => setHistoryRefresh((k) => k + 1);
@@ -122,6 +145,18 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
       {/* At the top, where they're found without scrolling past comments and history. */}
       <div className="recipe-actions">
         <CookedToday recipeId={recipe.id} summary={cookSummary} onChanged={handleCookLogged} resetKey={barResetKey} />
+        {showMadeBefore && (
+          <button
+            type="button"
+            className={`btn ${cookSummary.i_made_before ? 'btn-primary' : 'btn-secondary'}`}
+            aria-pressed={!!cookSummary.i_made_before}
+            title="You've cooked this before, but not on a date you want to log"
+            onClick={toggleMadeBefore}
+            disabled={markingMade}
+          >
+            {cookSummary.i_made_before ? "✓ We've made this" : "We've made this"}
+          </button>
+        )}
         {onToggleBox && (
           recipe.in_my_box ? (
             <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
@@ -139,6 +174,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
         {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
         {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
       </div>
+      {madeError && <div className="error-message" role="alert">{madeError}</div>}
       {recipe.fav_count > 0 && (
         <p className="recipe-favorites">
           ♥ {recipe.fav_count} {recipe.fav_count === 1 ? 'favorite' : 'favorites'}

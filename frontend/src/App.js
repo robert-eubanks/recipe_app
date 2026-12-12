@@ -9,11 +9,13 @@ import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
 import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
+import CookedFilter from './components/CookedFilter';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
 import ChangePassword from './components/ChangePassword';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
+import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
 import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
 
 const RECENT_COUNT = 10;
@@ -69,6 +71,7 @@ function App() {
   const errorRef = useRef(null);
   const [browseOpen, setBrowseOpen] = useState(false); // the sidebar, on small screens
   const [sortBy, setSortBy] = useState(readSortChoice);
+  const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef(null);
 
@@ -108,6 +111,12 @@ function App() {
     setSortBy(value);
     try { localStorage.setItem(SORT_KEY, value); } catch { /* storage unavailable: just this visit */ }
   };
+
+  const changeCookedFilter = (value) => {
+    setCookedFilter(value);
+    saveCookedFilter(value);
+  };
+  const matchesFilter = COOKED_FILTERS[cookedFilter].matches;
 
   const loadRecipes = async () => {
     try {
@@ -285,11 +294,20 @@ function App() {
   // logged, moved or removed, without reloading every recipe. Leaves state
   // untouched when nothing changed.
   const handleCookCountChange = (recipeId, count, lastCookedOn = null) => {
-    setRecipes((prev) => {
-      const current = prev.find((r) => r.id === recipeId);
+    const update = (prev) => {
+      const current = prev?.find((r) => r.id === recipeId);
       if (!current || (current.cook_count === count && current.last_cooked_on === lastCookedOn)) return prev;
       return prev.map((r) => (r.id === recipeId ? { ...r, cook_count: count, last_cooked_on: lastCookedOn } : r));
-    });
+    };
+    setRecipes(update);
+    setSearchResults(update);
+  };
+
+  // Keeps lists right after "We've made this" is marked or unmarked on a recipe.
+  const handleMadeBeforeChange = (recipeId, madeBeforeCount, iMadeBefore) => {
+    const apply = (r) => (r.id === recipeId ? { ...r, made_before_count: madeBeforeCount, i_made_before: iMadeBefore } : r);
+    setRecipes((prev) => prev.map(apply));
+    setSearchResults((prev) => (prev ? prev.map(apply) : prev));
   };
 
   // Favorites a recipe (which also puts it in your box) or removes the favorite.
@@ -342,57 +360,63 @@ function App() {
     navigate(path);
   };
 
-  const { heading, gridRecipes, emptyMessage, sortable, footer } = browseContent();
+  const { heading, gridRecipes, emptyMessage, sortable, filterable, footer } = browseContent();
 
   function browseContent() {
-    if (route.name === 'search') {
-      const results = searchResults || [];
-      return { heading: `Search results (${results.length})`, gridRecipes: results, emptyMessage: 'No recipes match your search' };
-    }
     const sorted = (list) => [...list].sort(SORTS[sortBy].compare);
+    // Applies the Cooked / Not cooked yet / All choice. When it hides everything
+    // in a list that has recipes, the empty message says how to see them.
+    const filtered = (list, emptyMessage) => {
+      const shown = list.filter(matchesFilter);
+      const hidAll = shown.length === 0 && list.length > 0;
+      return { shown, emptyMessage: hidAll ? hiddenByFilterMessage(cookedFilter, list.length) : emptyMessage };
+    };
+
+    if (route.name === 'search') {
+      const { shown, emptyMessage: empty } = filtered(searchResults || [], 'No recipes match your search');
+      return { heading: `Search results (${shown.length})`, gridRecipes: shown, emptyMessage: empty, filterable: true };
+    }
     if (route.name === 'all') {
-      return { heading: `All recipes (${recipes.length})`, gridRecipes: sorted(recipes), emptyMessage: 'No recipes yet', sortable: true };
+      const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet');
+      return { heading: `All recipes (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'category') {
       const name = categories.find((c) => c.id === route.categoryId)?.name || 'Category';
-      return {
-        heading: name,
-        gridRecipes: sorted(recipes.filter((r) => r.category_id === route.categoryId)),
-        emptyMessage: 'No recipes in this category yet',
-        sortable: true,
-      };
+      const { shown, emptyMessage: empty } = filtered(
+        recipes.filter((r) => r.category_id === route.categoryId),
+        'No recipes in this category yet'
+      );
+      return { heading: name, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'uncategorized') {
-      return {
-        heading: 'Uncategorized',
-        gridRecipes: sorted(recipes.filter((r) => !r.category_id)),
-        emptyMessage: 'Every recipe has a category',
-        sortable: true,
-      };
+      const { shown, emptyMessage: empty } = filtered(recipes.filter((r) => !r.category_id), 'Every recipe has a category');
+      return { heading: 'Uncategorized', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'box') {
-      return {
-        heading: `My recipe box (${recipes.filter((r) => r.in_my_box).length})`,
-        gridRecipes: sorted(recipes.filter((r) => r.in_my_box)),
-        emptyMessage: 'Your recipe box is empty. Recipes you add appear here, and you can add any other recipe with the "Add to my recipe box" button.',
-        sortable: true,
-      };
+      const { shown, emptyMessage: empty } = filtered(
+        recipes.filter((r) => r.in_my_box),
+        'Your recipe box is empty. Recipes you add appear here, and you can add any other recipe with the "Add to my recipe box" button.'
+      );
+      return { heading: `My recipe box (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'new-uncooked') {
+      // Not cooked by definition, so the cooked filter doesn't apply here.
       return {
         heading: `Added in the last ${NEW_WINDOW_MONTHS} months, not yet cooked`,
-        gridRecipes: sorted(recipes.filter((r) => isRecentlyAdded(r) && !r.cook_count)),
+        gridRecipes: sorted(recipes.filter((r) => isRecentlyAdded(r) && !hasBeenCooked(r))),
         emptyMessage: 'Nothing new waiting to be cooked',
         sortable: true,
       };
     }
+    const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet. Use "+ Add recipe" at the top to add one.');
     return {
       heading: 'Recently added',
-      gridRecipes: [...recipes].sort(byNewest).slice(0, RECENT_COUNT),
-      emptyMessage: 'No recipes yet. Use "+ Add recipe" at the top to add one.',
-      footer: recipes.length > RECENT_COUNT && (
+      gridRecipes: [...shown].sort(byNewest).slice(0, RECENT_COUNT),
+      emptyMessage: empty,
+      filterable: true,
+      footer: shown.length > RECENT_COUNT && (
         <button type="button" className="btn btn-secondary show-all" onClick={() => go(paths.all())}>
-          See all {recipes.length} recipes
+          See all {shown.length} recipes
         </button>
       ),
     };
@@ -549,7 +573,13 @@ function App() {
                 <button type="button" className="back-link" onClick={goBack}>
                   ← Back to list
                 </button>
-                {selectedRecipe && <RecipeNav recipes={recipes} recipe={selectedRecipe} onSelectRecipe={handleSelectRecipe} />}
+                {selectedRecipe && (
+                  <RecipeNav
+                    recipes={recipes.filter((r) => matchesFilter(r) || r.id === selectedRecipe.id)}
+                    recipe={selectedRecipe}
+                    onSelectRecipe={handleSelectRecipe}
+                  />
+                )}
               </div>
               {selectedRecipe ? (
                 <RecipeDetail
@@ -562,6 +592,7 @@ function App() {
                   onToggleFavorite={handleToggleFavorite}
                   onDelete={handleDeleteRecipe}
                   onCookCountChange={handleCookCountChange}
+                  onMadeBeforeChange={handleMadeBeforeChange}
                 />
               ) : recipesLoaded && !loading ? (
                 <p className="recipe-grid-empty">That recipe could not be found. It may have been deleted.</p>
@@ -571,21 +602,27 @@ function App() {
             <MyCooking onSelectRecipe={handleSelectRecipe} />
           ) : screen === 'index' ? (
             <section>
-              <h2 className="browse-heading">Index</h2>
-              <RecipeIndex recipes={recipes} categories={categories} onSelectRecipe={handleSelectRecipe} />
+              <div className="browse-header">
+                <h2 className="browse-heading">Index</h2>
+                <CookedFilter value={cookedFilter} onChange={changeCookedFilter} />
+              </div>
+              <RecipeIndex recipes={recipes.filter(matchesFilter)} categories={categories} onSelectRecipe={handleSelectRecipe} />
             </section>
           ) : (
             <section>
               <div className="browse-header">
                 <h2 className="browse-heading">{heading}</h2>
-                {sortable && gridRecipes.length > 1 && (
-                  <label className="sort-control">
-                    Sort by{' '}
-                    <select value={sortBy} onChange={(e) => changeSort(e.target.value)}>
-                      {Object.entries(SORTS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-                    </select>
-                  </label>
-                )}
+                <div className="browse-controls">
+                  {filterable && <CookedFilter value={cookedFilter} onChange={changeCookedFilter} />}
+                  {sortable && gridRecipes.length > 1 && (
+                    <label className="sort-control">
+                      Sort by{' '}
+                      <select value={sortBy} onChange={(e) => changeSort(e.target.value)}>
+                        {Object.entries(SORTS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                </div>
               </div>
               <RecipeGrid recipes={gridRecipes} onSelectRecipe={handleSelectRecipe} emptyMessage={emptyMessage} />
               {footer}

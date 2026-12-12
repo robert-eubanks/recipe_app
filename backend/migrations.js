@@ -237,8 +237,23 @@ const v5 = async (conn) => {
     ON cook_log(recipe_id, user_id, cooked_on) WHERE ${ownEntries}`);
 };
 
+// "We've made this": a person's mark that they have cooked a recipe at some
+// point, with no date. It counts as cooked for the Cooked filter, without
+// putting a made-up date in anyone's cooking journal.
+const v6 = async (conn) => {
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS recipe_made_before (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, recipe_id)
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_made_before_recipe ON recipe_made_before(recipe_id)');
+};
+
 const MIGRATIONS = [
   { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
+  { version: 6, up: v6 },
 ];
 
 module.exports = { MIGRATIONS };

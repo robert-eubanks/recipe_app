@@ -434,7 +434,7 @@ test('the cook summary shows who cooked a recipe, how often, and your latest', a
   assert.deepStrictEqual(s.cooked_by.map((p) => [p.name, p.count, p.is_me]), [['bob', 2, true], ['alice', 1, false], ['Grandma', 1, false]]);
 
   const none = (await bob.get(`/api/recipes/${await addRecipe(alice, 'Never cooked')}/cooks/summary`)).body;
-  assert.deepStrictEqual(none, { total: 0, last_cooked_on: null, my_count: 0, my_last_cooked_on: null, my_latest: null, cooked_by: [] });
+  assert.deepStrictEqual(none, { total: 0, last_cooked_on: null, my_count: 0, my_last_cooked_on: null, my_latest: null, cooked_by: [], made_before: [], i_made_before: false });
   assert.strictEqual((await bob.get('/api/recipes/999999/cooks/summary')).status, 404);
 });
 
@@ -458,6 +458,14 @@ test('recipe lists carry the last day anyone cooked each recipe', async () => {
   const neverId = await addRecipe(alice, 'Never cooked list');
   assert.strictEqual((await alice.get('/api/recipes')).body.find((r) => r.id === neverId).last_cooked_on, null);
   assert.strictEqual((await bob.get(`/api/recipes/${id}/cooks/summary`)).body.last_cooked_on, '2026-09-05');
+
+  // Search results carry the same totals, so the cooked filter works on them too.
+  const found = (await bob.get('/api/search?q=' + encodeURIComponent('cooked list'))).body;
+  const byId = Object.fromEntries(found.map((r) => [r.id, r]));
+  assert.strictEqual(byId[id].cook_count, 2);
+  assert.strictEqual(byId[id].last_cooked_on, '2026-09-05');
+  assert.strictEqual(byId[neverId].cook_count, 0);
+  assert.strictEqual(byId[neverId].last_cooked_on, null);
 });
 
 test('your cooking journal lists only your own cooks, newest first, with the recipe', async () => {
@@ -551,4 +559,48 @@ test('two admins demoting or disabling each other at once still leaves one admin
     const survivor = results[0].status === 200 ? dee : eve;
     for (const { id } of others) await survivor.patch(`/api/admin/users/${id}`, { role: 'admin' });
   }
+});
+
+// ---- "We've made this" (cooked before, no date) ----
+
+test('"We\'ve made this" marks a recipe as cooked without a date, per person', async () => {
+  const id = await addRecipe(alice, 'Grandma pierogi');
+  const listed = async (client) => (await client.get('/api/recipes')).body.find((r) => r.id === id);
+  assert.strictEqual((await listed(bob)).made_before_count, 0);
+
+  const marked = await bob.put(`/api/recipes/${id}/made-before`, { made: true });
+  assert.strictEqual(marked.status, 200);
+  assert.deepStrictEqual(marked.body, { made_before_count: 1, i_made_before: true, made_before: [{ name: 'bob', is_me: true }] });
+  assert.strictEqual((await bob.put(`/api/recipes/${id}/made-before`, { made: true })).body.made_before_count, 1); // twice is once
+  await alice.put(`/api/recipes/${id}/made-before`, { made: true });
+
+  const forBob = await listed(bob);
+  assert.strictEqual(forBob.made_before_count, 2);
+  assert.strictEqual(forBob.i_made_before, 1);
+  assert.strictEqual(forBob.cook_count, 0); // no dated cook was invented
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM cook_log WHERE recipe_id = ?', [id]))[0].n, 0);
+
+  const summary = (await alice.get(`/api/recipes/${id}/cooks/summary`)).body;
+  assert.strictEqual(summary.total, 0);
+  assert.strictEqual(summary.i_made_before, true);
+  assert.deepStrictEqual(summary.made_before.map((p) => p.name).sort(), ['alice', 'bob']);
+
+  // Search carries it too.
+  const found = (await bob.get('/api/search?q=pierogi')).body.find((r) => r.id === id);
+  assert.strictEqual(found.made_before_count, 2);
+
+  // Unmarking removes only your own mark.
+  const unmarked = await bob.put(`/api/recipes/${id}/made-before`, { made: false });
+  assert.deepStrictEqual(unmarked.body, { made_before_count: 1, i_made_before: false, made_before: [{ name: 'alice', is_me: false }] });
+  assert.strictEqual((await listed(alice)).i_made_before, 1);
+});
+
+test('"We\'ve made this" checks its input and the recipe', async () => {
+  const id = await addRecipe(alice, 'Made before checks');
+  assert.strictEqual((await bob.put(`/api/recipes/${id}/made-before`, { made: 'yes' })).status, 400);
+  assert.strictEqual((await bob.put(`/api/recipes/${id}/made-before`, {})).status, 400);
+  assert.strictEqual((await bob.put('/api/recipes/999999/made-before', { made: true })).status, 404);
+  await bob.put(`/api/recipes/${id}/made-before`, { made: true });
+  await alice.delete(`/api/recipes/${id}`);
+  assert.strictEqual((await server.sql('SELECT COUNT(*) AS n FROM recipe_made_before WHERE recipe_id = ?', [id]))[0].n, 0);
 });
