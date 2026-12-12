@@ -70,3 +70,15 @@ test('a recipe marked "We\'ve made this" but never logged with a date says "Made
   view = mount(<RecipeGrid recipes={[{ ...recipes[0], cook_count: 0, made_before_count: 2 }]} onSelectRecipe={() => {}} />);
   expect(view.container.querySelector('.recipe-card-cooked').textContent).toBe('Made before');
 });
+
+test('with a selection, cards are checkboxes that toggle instead of opening', () => {
+  const onSelect = vi.fn();
+  const onToggle = vi.fn();
+  view = mount(<RecipeGrid recipes={recipes} onSelectRecipe={onSelect} selected={new Set([2])} onToggleSelected={onToggle} />);
+  const checks = view.container.querySelectorAll('.recipe-card-check');
+  expect([...checks].map((c) => c.checked)).toEqual([false, true]);
+  expect(checks[0].getAttribute('aria-label')).toBe('Select Pho');
+  click(checks[0]);
+  expect(onToggle).toHaveBeenCalledWith(1);
+  expect(onSelect).not.toHaveBeenCalled();
+});

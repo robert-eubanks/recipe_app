@@ -6,6 +6,7 @@ test('every path we build is understood when it comes back in', () => {
   expect(parseRoute('/new-uncooked')).toEqual({ name: 'new-uncooked' });
   expect(parseRoute('/add')).toEqual({ name: 'add' });
   expect(parseRoute('/box')).toEqual({ name: 'box' });
+  expect(parseRoute('/favorites')).toEqual({ name: 'favorites' });
   expect(parseRoute('/cooking')).toEqual({ name: 'cooking' });
   expect(parseRoute(paths.menu())).toEqual({ name: 'menu' });
   expect(parseRoute(paths.shopping())).toEqual({ name: 'shopping' });

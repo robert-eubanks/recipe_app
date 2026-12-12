@@ -8,6 +8,7 @@ const { activityFilter, HIDDEN_NAME } = require('../visibility');
 const canChangeCook = (user, entry) => isAdmin(user) || (entry.user_id != null && entry.user_id === user.id);
 
 const MAX_REVIEW_LENGTH = 5000;
+const MAX_BULK_MADE = 500; // recipes per bulk "We've made this"
 const UNKNOWN_COOK = 'Unknown cook'; // an old entry with no account and no name
 
 // Who cooked an entry. New entries belong to the account that logged them
@@ -193,6 +194,36 @@ function createCooksRouter({ db }) {
     const canSee = await activityFilter(db, req.user);
     const madeBefore = await madeBeforeBy(db, recipe.id, req.user, canSee);
     res.json({ made_before_count: madeBefore.length, i_made_before: made, made_before: madeBefore });
+  }));
+
+  // Marks (or unmarks) many recipes "We've made this" at once, for the signed-in
+  // person only. All or nothing: an unknown recipe id changes none of them.
+  // Answers with each recipe's new count so lists can update without reloading.
+  router.put('/made-before', asyncHandler(async (req, res) => {
+    const { recipe_ids: ids, made } = req.body || {};
+    if (typeof made !== 'boolean') throw new HttpError(400, 'made must be true or false');
+    if (!Array.isArray(ids) || ids.length === 0) throw new HttpError(400, 'recipe_ids must be a non-empty list');
+    if (ids.length > MAX_BULK_MADE) throw new HttpError(400, `At most ${MAX_BULK_MADE} recipes can be marked at once`);
+    if (!ids.every((id) => Number.isInteger(id) && id > 0)) throw new HttpError(400, 'recipe_ids must be recipe ids');
+    const unique = [...new Set(ids)];
+
+    const marks = unique.map(() => '?').join(', ');
+    const found = await db.all(`SELECT id FROM recipes WHERE id IN (${marks})`, unique);
+    if (found.length !== unique.length) throw new HttpError(404, 'Recipe not found');
+
+    await db.transaction(async (tx) => {
+      for (const id of unique) {
+        if (made) await tx.run('INSERT OR IGNORE INTO recipe_made_before (user_id, recipe_id) VALUES (?, ?)', [req.user.id, id]);
+        else await tx.run('DELETE FROM recipe_made_before WHERE user_id = ? AND recipe_id = ?', [req.user.id, id]);
+      }
+    });
+
+    const counts = await db.all(
+      `SELECT r.id, (SELECT COUNT(*) FROM recipe_made_before m WHERE m.recipe_id = r.id) AS made_before_count
+       FROM recipes r WHERE r.id IN (${marks})`,
+      unique
+    );
+    res.json({ recipes: counts.map((r) => ({ id: r.id, made_before_count: r.made_before_count, i_made_before: made })) });
   }));
 
   router.post('/recipes/:id/cooks', asyncHandler(async (req, res) => {
