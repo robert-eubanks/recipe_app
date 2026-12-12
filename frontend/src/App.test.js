@@ -48,6 +48,13 @@ async function renderApp() {
 const cardTitles = () =>
   [...view.container.querySelectorAll('.recipe-card-title')].map((el) => el.textContent);
 
+// Most tests here are about navigation, not the cooked filter, and most fixture
+// recipes were never cooked, so they start with the filter on "All". The filter
+// tests at the end clear this to get the real default.
+beforeEach(() => {
+  localStorage.setItem('recipe-cooked-filter', 'all');
+});
+
 afterEach(() => {
   if (view) view.unmount();
   vi.resetAllMocks();
@@ -321,4 +328,98 @@ test('a failed edit stays open and shows the error', async () => {
   await flush();
   expect(view.container.querySelector('.error-message').textContent).toMatch(/source link/);
   expect(view.container.querySelector('input[name="title"]').value).toBe('Recipe 1, improved');
+});
+
+// ---- the Cooked / Not cooked yet / All filter ----
+
+const filterButton = (label) => byText(view.container.querySelector('.cooked-filter'), 'button', label);
+const pressed = () => view.container.querySelector('.cooked-filter [aria-pressed="true"]').textContent;
+
+test('lists show only cooked recipes by default', async () => {
+  localStorage.clear();
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  expect(pressed()).toBe('Cooked');
+  expect(cardTitles()).toEqual(['Fresh but cooked']); // home
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'All recipes'));
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('All recipes (1)');
+  expect(cardTitles()).toEqual(['Fresh but cooked']);
+});
+
+test('the filter switches to not-cooked or everything, and is remembered', async () => {
+  localStorage.clear();
+  window.history.replaceState(null, '', '/all');
+  await renderApp();
+  click(filterButton('Not cooked yet'));
+  expect(cardTitles()).toHaveLength(recipes.length - 1);
+  expect(cardTitles()).not.toContain('Fresh but cooked');
+  click(filterButton('All'));
+  expect(cardTitles()).toHaveLength(recipes.length);
+  expect(localStorage.getItem('recipe-cooked-filter')).toBe('all');
+
+  view.unmount();
+  await renderApp();
+  expect(pressed()).toBe('All');
+});
+
+test('the same filter applies to a category, the recipe box, the index and search', async () => {
+  localStorage.clear();
+  const boxed = recipes.map((r) => ({ ...r, in_my_box: r.id === 21 || r.id === 22 }));
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: boxed });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url === '/api/search') return Promise.resolve({ data: boxed.filter((r) => r.id >= 21) });
+    return Promise.resolve({ data: [] });
+  });
+  window.history.replaceState(null, '', '/box');
+  view = mount(<App />);
+  await flush();
+  expect(cardTitles()).toEqual(['Fresh but cooked']);
+  click(filterButton('Not cooked yet'));
+  expect(cardTitles()).toEqual(['Fresh and new']);
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('My recipe box (1)');
+
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Index'));
+  expect(view.container.querySelector('.recipe-index').textContent).not.toContain('Fresh but cooked');
+
+  click(filterButton('Cooked'));
+  type(view.container.querySelector('.app-header input[type="text"]'), 'fresh');
+  submit(view.container.querySelector('.app-header form'));
+  await flush();
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Search results (1)');
+  expect(cardTitles()).toEqual(['Fresh but cooked']);
+});
+
+test('when the filter hides everything in a list, it says how to see them', async () => {
+  localStorage.clear();
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Dessert')); // nothing cooked
+  expect(cardTitles()).toEqual([]);
+  expect(view.container.querySelector('.recipe-grid-empty').textContent).toContain('Choose "All" or "Not cooked yet"');
+  expect(view.container.querySelector('.cooked-filter')).not.toBeNull(); // still there to switch back
+});
+
+test('"New & not cooked" has no cooked filter', async () => {
+  localStorage.clear();
+  await renderApp();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'New & not cooked'));
+  expect(cardTitles()).toContain('Fresh and new');
+  expect(view.container.querySelector('.cooked-filter')).toBeNull();
+});
+
+test('a recipe marked "We\'ve made this" counts as cooked in the lists', async () => {
+  localStorage.clear();
+  const marked = recipes.map((r) => (r.id === 22 ? { ...r, made_before_count: 1 } : r));
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: marked });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    return Promise.resolve({ data: [] });
+  });
+  window.history.replaceState(null, '', '/all');
+  view = mount(<App />);
+  await flush();
+  expect(cardTitles()).toEqual(['Fresh and new', 'Fresh but cooked']);
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'New & not cooked'));
+  expect(cardTitles()).not.toContain('Fresh and new');
 });

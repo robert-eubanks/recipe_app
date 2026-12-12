@@ -24,6 +24,7 @@ async function cookLogDb() {
   await db.run(`CREATE TABLE cook_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, recipe_id INTEGER NOT NULL, cooked_on DATE NOT NULL,
     review TEXT, cooked_by TEXT, user_id INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+  await db.run('CREATE TABLE recipe_made_before (user_id INTEGER, recipe_id INTEGER, created_at DATETIME)');
   return db;
 }
 
@@ -116,6 +117,17 @@ test('the cook summary hides names the viewer may not see, but still counts them
     const summary = await cookSummary(db, 1, { id: 7 });
     assert.strictEqual(summary.total, 3);
     assert.deepStrictEqual(summary.cooked_by.map((p) => [p.name, p.count]), [['Someone', 2], ['alice', 1]]);
+  });
+});
+
+test('who marked "We\'ve made this" hides names the viewer may not see', async () => {
+  await withVisibility(onlyMyself, async () => {
+    const { cookSummary } = require('./routes/cooks');
+    const db = await cookLogDb();
+    await db.run("INSERT INTO recipe_made_before VALUES (8, 1, '2026-01-01'), (7, 1, '2026-01-02')");
+    const summary = await cookSummary(db, 1, { id: 7 });
+    assert.deepStrictEqual(summary.made_before, [{ name: 'Someone', is_me: false }, { name: 'alice', is_me: true }]);
+    assert.strictEqual(summary.i_made_before, true);
   });
 });
 

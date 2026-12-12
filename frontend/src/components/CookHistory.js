@@ -9,16 +9,25 @@ const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
 // "You've cooked this 4 times · last on October 12, 2026" and who else has.
 function CookSummary({ summary }) {
-  if (!summary || summary.total === 0) return null;
+  if (!summary) return null;
+  const madeBefore = summary.made_before || [];
+  if (summary.total === 0 && madeBefore.length === 0) return null;
   return (
     <div className="cook-history-summary">
       {summary.my_count > 0 && summary.my_last_cooked_on && (
         <p>You've cooked this {times(summary.my_count)} · last on {formatDay(summary.my_last_cooked_on)}</p>
       )}
-      <p>
-        Cooked by:{' '}
-        {summary.cooked_by.map((p) => `${p.is_me ? 'you' : p.name} (${p.count})`).join(', ')}
-      </p>
+      {summary.total > 0 && (
+        <p>
+          Cooked by:{' '}
+          {summary.cooked_by.map((p) => `${p.is_me ? 'you' : p.name} (${p.count})`).join(', ')}
+        </p>
+      )}
+      {madeBefore.length > 0 && (
+        <p className="cook-history-made-before">
+          Made before (no date): {madeBefore.map((p) => (p.is_me ? 'you' : p.name)).join(', ')}
+        </p>
+      )}
     </div>
   );
 }
@@ -84,7 +93,18 @@ function CookHistory({ recipeId, refreshKey, onChange, summary }) {
     }
   };
 
-  if (!data || data.total === 0) return error ? <div className="error-message">{error}</div> : null;
+  // Never cooked with a date: only a "Made before" line, if anyone has marked it.
+  if (!data || data.total === 0) {
+    if (summary?.made_before?.length > 0) {
+      return (
+        <section className="cook-history">
+          <h2 className="recipe-display-section-header">Cooking History</h2>
+          <CookSummary summary={summary} />
+        </section>
+      );
+    }
+    return error ? <div className="error-message">{error}</div> : null;
+  }
 
   return (
     <section className="cook-history">

@@ -81,6 +81,7 @@ async function cookSummary(db, recipeId, viewer) {
   }
 
   const canSee = await activityFilter(db, viewer);
+  const madeBefore = await madeBeforeBy(db, recipeId, viewer, canSee);
   const list = [...people.values()].sort((a, b) =>
     b.count - a.count || (b.last_cooked_on || '').localeCompare(a.last_cooked_on || '') || a.name.localeCompare(b.name));
   const me = people.get(`u${viewer.id}`);
@@ -101,7 +102,19 @@ async function cookSummary(db, recipeId, viewer) {
       last_cooked_on: p.last_cooked_on,
       is_me: p.userId === viewer.id,
     })),
+    made_before: madeBefore,
+    i_made_before: madeBefore.some((p) => p.is_me),
   };
+}
+
+// Who has marked a recipe "We've made this" (no date), oldest mark first.
+async function madeBeforeBy(db, recipeId, viewer, canSee) {
+  const rows = await db.all(
+    `SELECT m.user_id, u.username FROM recipe_made_before m JOIN users u ON u.id = m.user_id
+     WHERE m.recipe_id = ? AND u.username IS NOT NULL ORDER BY m.created_at, u.username`,
+    [recipeId]
+  );
+  return rows.map((r) => ({ name: canSee(r.user_id) ? r.username : HIDDEN_NAME, is_me: r.user_id === viewer.id }));
 }
 
 function createCooksRouter({ db }) {
@@ -165,6 +178,23 @@ function createCooksRouter({ db }) {
   // the browser, so "today" is the cook's own local day. Logging the same recipe
   // again on a day you already logged returns that entry instead of a duplicate,
   // and a note sent with it is added to the entry rather than dropped.
+  // Marks or unmarks "We've made this" for the signed-in person only. Anyone may
+  // mark any recipe; nobody can remove someone else's mark. Answers with the
+  // new count, so lists can update without reloading.
+  router.put('/recipes/:id/made-before', asyncHandler(async (req, res) => {
+    const made = req.body?.made;
+    if (typeof made !== 'boolean') throw new HttpError(400, 'made must be true or false');
+    const recipe = await findRecipe(req.params.id);
+    if (made) {
+      await db.run('INSERT OR IGNORE INTO recipe_made_before (user_id, recipe_id) VALUES (?, ?)', [req.user.id, recipe.id]);
+    } else {
+      await db.run('DELETE FROM recipe_made_before WHERE user_id = ? AND recipe_id = ?', [req.user.id, recipe.id]);
+    }
+    const canSee = await activityFilter(db, req.user);
+    const madeBefore = await madeBeforeBy(db, recipe.id, req.user, canSee);
+    res.json({ made_before_count: madeBefore.length, i_made_before: made, made_before: madeBefore });
+  }));
+
   router.post('/recipes/:id/cooks', asyncHandler(async (req, res) => {
     const body = req.body || {};
     const cookedOn = cleanDate(body.cooked_on);

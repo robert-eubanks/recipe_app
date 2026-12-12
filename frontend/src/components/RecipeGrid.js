@@ -27,6 +27,9 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
                 Cooked {recipe.cook_count === 1 ? 'once' : `${recipe.cook_count}×`} · last {formatDay(recipe.last_cooked_on)}
               </div>
             )}
+            {!recipe.cook_count && recipe.made_before_count > 0 && (
+              <div className="recipe-card-cooked">Made before</div>
+            )}
             {recipe.rating_count > 0 && (
               <div className="recipe-card-rating" aria-label={`Average rating ${Number(recipe.rating_avg).toFixed(1)} out of 5 from ${recipe.rating_count} ${recipe.rating_count === 1 ? 'rating' : 'ratings'}`}>
                 <span aria-hidden="true">★ {Number(recipe.rating_avg).toFixed(1)}</span>

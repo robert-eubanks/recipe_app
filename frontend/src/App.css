@@ -609,6 +609,13 @@
 /* Browse lists: heading with a sort control, and the "see all" link under Recently added */
 .browse-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .browse-header .browse-heading { margin: 0; }
+.browse-controls { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+.cooked-filter { display: inline-flex; border: 1px solid #ccc; border-radius: 6px; overflow: hidden; }
+.cooked-filter-option { background: #fff; border: none; border-left: 1px solid #ccc; padding: 6px 12px; font-size: 14px; color: #444; cursor: pointer; }
+.cooked-filter-option:first-child { border-left: none; }
+.cooked-filter-option:hover { background: #f5f5f5; }
+.cooked-filter-option.active { background: #9c4a3c; color: #fff; }
+.cooked-filter-option:focus-visible { outline: 2px solid #4a90d9; outline-offset: -2px; }
 .sort-control { font-size: 14px; color: #555; display: flex; align-items: center; gap: 6px; }
 .sort-control select { width: auto; padding: 6px 8px; }
 .show-all { width: auto; margin-top: 20px; }

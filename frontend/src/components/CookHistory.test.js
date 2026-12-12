@@ -161,3 +161,14 @@ test('a typed name from an older entry is shown as written', async () => {
   await flush();
   expect(view.container.querySelector('.cook-history-by').textContent).toContain('Grandma');
 });
+
+test('a recipe only marked "We\'ve made this" shows who marked it, and no dated entries', async () => {
+  axios.get.mockResolvedValue({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  const summary = { total: 0, cooked_by: [], made_before: [{ name: 'bob', is_me: false }, { name: 'me', is_me: true }], i_made_before: true };
+  view = mount(<CookHistory recipeId={3} refreshKey={0} summary={summary} />);
+  await flush();
+  const text = view.container.querySelector('.cook-history-summary').textContent;
+  expect(text).toContain('Made before (no date): bob, you');
+  expect(text).not.toContain('Cooked by');
+  expect(view.container.querySelector('.cook-history-list')).toBeNull();
+});
