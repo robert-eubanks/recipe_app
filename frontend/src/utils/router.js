@@ -11,6 +11,8 @@ export const paths = {
   newUncooked: () => '/new-uncooked',
   box: () => '/box',
   cooking: () => '/cooking',
+  menu: () => '/menu',
+  shopping: () => '/shopping',
   index: () => '/index',
   category: (id) => `/category/${id}`,
   recipe: (id) => `/recipe/${id}`,
@@ -31,6 +33,8 @@ export function parseRoute(pathname, search = '') {
   if (path === '/new-uncooked') return { name: 'new-uncooked' };
   if (path === '/box') return { name: 'box' };
   if (path === '/cooking') return { name: 'cooking' };
+  if (path === '/menu') return { name: 'menu' };
+  if (path === '/shopping') return { name: 'shopping' };
   if (path === '/index') return { name: 'index' };
   if (path === '/search') return { name: 'search', q: new URLSearchParams(search).get('q') || '' };
   if (path === '/add') return { name: 'add' };
@@ -41,7 +45,7 @@ export function parseRoute(pathname, search = '') {
 }
 
 // Routes that show a list of recipes. "Back" and "Cancel" return to the last one.
-export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'cooking', 'index', 'search'].includes(route.name);
+export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'cooking', 'menu', 'shopping', 'index', 'search'].includes(route.name);
 
 const listeners = new Set();
 const read = () => window.location.pathname + window.location.search;

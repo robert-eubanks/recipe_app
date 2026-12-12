@@ -422,3 +422,33 @@ test('a failed "We\'ve made this" says so and changes nothing', async () => {
   expect(onMadeBeforeChange).not.toHaveBeenCalled();
   expect(byText(view.container, 'button', "We've made this")).toBeDefined();
 });
+
+// ---- menu and shopping list ----
+
+test('Add to menu toggles the recipe on and off your menu', async () => {
+  const onToggleMenu = vi.fn();
+  await render({ onToggleMenu });
+  click(byText(view.container, 'button', 'Add to menu'));
+  expect(onToggleMenu).toHaveBeenCalledWith(7, true);
+  view.unmount();
+  await render({ onToggleMenu }, { ...baseRecipe, on_my_menu: 1 });
+  const on = byText(view.container, 'button', '✓ On my menu');
+  expect(on.getAttribute('aria-pressed')).toBe('true');
+  click(on);
+  expect(onToggleMenu).toHaveBeenLastCalledWith(7, false);
+});
+
+test('Add to shopping list opens the ingredient picker, then says what was added', async () => {
+  const onOpenShoppingList = vi.fn();
+  await render({ onOpenShoppingList });
+  axios.post.mockResolvedValue({ data: { items: [] } });
+  click(byText(view.container, 'button', 'Add to shopping list'));
+  expect(q('.shopping-picker').textContent).toContain('veal shanks');
+  click(byText(view.container, 'button', 'Add 1 item'));
+  await flush();
+  expect(axios.post).toHaveBeenCalledWith('/api/shopping/items', { items: [{ text: 'veal shanks', recipe_id: 7 }] });
+  expect(q('.shopping-picker')).toBeNull();
+  expect(q('.shopping-added').textContent).toContain('Added 1 item to your shopping list');
+  click(byText(view.container, 'button', 'View list'));
+  expect(onOpenShoppingList).toHaveBeenCalled();
+});

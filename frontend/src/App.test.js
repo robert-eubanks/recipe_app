@@ -423,3 +423,31 @@ test('a recipe marked "We\'ve made this" counts as cooked in the lists', async (
   click(byText(view.container.querySelector('.sidebar'), 'button', 'New & not cooked'));
   expect(cardTitles()).not.toContain('Fresh and new');
 });
+
+test('My menu and Shopping list are in the sidebar; the menu shows your recipes and its count', async () => {
+  const planned = recipes.map((r) => (r.id === 3 || r.id === 5 ? { ...r, on_my_menu: 1 } : r));
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: planned });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url === '/api/shopping') return Promise.resolve({ data: { items: [] } });
+    return Promise.resolve({ data: [] });
+  });
+  window.history.replaceState(null, '', '/');
+  view = mount(<App />);
+  await flush();
+  const sidebar = view.container.querySelector('.sidebar');
+  click(byText(sidebar, 'button', 'My menu (2)'));
+  expect(window.location.pathname).toBe('/menu');
+  expect([...view.container.querySelectorAll('.my-menu-title')].map((t) => t.textContent)).toEqual(['Recipe 3', 'Recipe 5']);
+
+  axios.put.mockResolvedValue({ data: { on_my_menu: false } });
+  click(view.container.querySelector('button[aria-label="Take Recipe 3 off the menu"]'));
+  await flush();
+  expect(axios.put).toHaveBeenCalledWith('/api/recipes/3/menu', { on_menu: false });
+  expect(byText(sidebar, 'button', 'My menu (1)')).toBeDefined();
+
+  click(byText(sidebar, 'button', 'Shopping list'));
+  await flush();
+  expect(window.location.pathname).toBe('/shopping');
+  expect(view.container.textContent).toContain('Your shopping list is empty');
+});

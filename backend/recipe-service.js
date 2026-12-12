@@ -20,7 +20,8 @@ const recipeExtrasSql = (userId) => `
   (SELECT COUNT(*) FROM recipe_favorites WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS i_favorited,
   (SELECT COUNT(*) FROM recipe_box WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS in_my_box,
   (SELECT COUNT(*) FROM recipe_made_before WHERE recipe_id = r.id) AS made_before_count,
-  (SELECT COUNT(*) FROM recipe_made_before WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS i_made_before`;
+  (SELECT COUNT(*) FROM recipe_made_before WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS i_made_before,
+  (SELECT COUNT(*) FROM menu_recipes WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS on_my_menu`;
 
 // Who favorited a recipe, oldest first. Names the viewer may not see (see
 // visibility.js) are replaced, so the list still matches the count.

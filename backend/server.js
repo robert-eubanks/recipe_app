@@ -14,6 +14,7 @@ const { HttpError } = require('./errors');
 const { createRecipesRouter, MAX_PHOTO_MB } = require('./routes/recipes');
 const { createCommentsRouter } = require('./routes/comments');
 const { createCooksRouter } = require('./routes/cooks');
+const { createShoppingRouter } = require('./routes/shopping');
 const { createCategoriesRouter } = require('./routes/categories');
 const { createImportRouter, MAX_IMPORT_FILE_MB } = require('./routes/import');
 
@@ -94,6 +95,7 @@ const routerDeps = { db, uploadsDir: UPLOADS_DIR };
 app.use('/api', createRecipesRouter(routerDeps));
 app.use('/api', createCommentsRouter(routerDeps));
 app.use('/api', createCooksRouter(routerDeps));
+app.use('/api', createShoppingRouter(routerDeps));
 app.use('/api', createCategoriesRouter(routerDeps));
 app.use('/api', createImportRouter(routerDeps));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

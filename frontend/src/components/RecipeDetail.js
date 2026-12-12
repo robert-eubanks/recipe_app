@@ -4,18 +4,21 @@ import RecipeFormFields from './RecipeFormFields';
 import { getLayoutComponent } from '../layouts';
 import CookedToday from './CookedToday';
 import CookHistory from './CookHistory';
+import AddToShoppingList from './AddToShoppingList';
 import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 import { describeError } from '../utils/errors';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onCookCountChange, onMadeBeforeChange }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onToggleMenu, onCookCountChange, onMadeBeforeChange, onOpenShoppingList }) {
   const [isEditing, setIsEditing] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [cookSummary, setCookSummary] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [shopping, setShopping] = useState(false); // the ingredient picker is open
+  const [shoppingAdded, setShoppingAdded] = useState(null);
   const form = useRecipeFormState(recipe);
   const { isDirty, reset, cleanFormData } = form;
 
@@ -169,12 +172,33 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
             {recipe.i_favorited ? '♥ Favorited' : '♡ Favorite'}
           </button>
         )}
+        {onToggleMenu && (
+          <button type="button" className={`btn ${recipe.on_my_menu ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.on_my_menu} onClick={() => onToggleMenu(recipe.id, !recipe.on_my_menu)}>
+            {recipe.on_my_menu ? '✓ On my menu' : 'Add to menu'}
+          </button>
+        )}
+        <button type="button" className="btn btn-secondary" onClick={() => { setShoppingAdded(null); setShopping(true); }} disabled={shopping}>
+          Add to shopping list
+        </button>
         <button type="button" className="btn btn-secondary" onClick={handlePrint}>Print</button>
         {/* Only the person who added a recipe (or an admin) can change or delete it. */}
         {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
         {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
       </div>
       {madeError && <div className="error-message" role="alert">{madeError}</div>}
+      {shoppingAdded !== null && (
+        <p className="shopping-added" role="status">
+          Added {shoppingAdded} {shoppingAdded === 1 ? 'item' : 'items'} to your shopping list.
+          {onOpenShoppingList && <>{' '}<button type="button" className="link-button" onClick={onOpenShoppingList}>View list</button></>}
+        </p>
+      )}
+      {shopping && (
+        <AddToShoppingList
+          recipes={[recipe]}
+          onAdded={(n) => { setShopping(false); setShoppingAdded(n); }}
+          onCancel={() => setShopping(false)}
+        />
+      )}
       {recipe.fav_count > 0 && (
         <p className="recipe-favorites">
           ♥ {recipe.fav_count} {recipe.fav_count === 1 ? 'favorite' : 'favorites'}

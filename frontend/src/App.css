@@ -634,7 +634,45 @@
 
 /* ---- Printing a recipe ----
    Only the recipe itself: no header, sidebar, buttons, notes or cook history. */
+/* Add to shopping list: the ingredient picker */
+.shopping-picker { border: 1px solid #ddd; border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; background: #fafafa; }
+.shopping-picker-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.shopping-scale { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: #555; }
+.shopping-scale > span { margin-right: 4px; }
+.shopping-scale-option { background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 4px 10px; font-size: 14px; cursor: pointer; }
+.shopping-scale-option.active { background: #9c4a3c; border-color: #9c4a3c; color: #fff; }
+.shopping-picker-all { font-size: 14px; }
+.shopping-picker-recipe h4 { margin: 12px 0 4px; }
+.shopping-picker ul { list-style: none; margin: 0; padding: 0; }
+.shopping-picker li { padding: 3px 0; }
+.shopping-picker label { cursor: pointer; }
+.shopping-picker-section { font-weight: 600; font-size: 13px; color: #777; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+.shopping-added { margin: 0 0 12px; color: #2e6b3a; font-size: 14px; }
+
+/* Shopping list page */
+.shopping-add { display: flex; gap: 8px; margin-bottom: 16px; max-width: 560px; }
+.shopping-add input { flex: 1; }
+.shopping-group h3 { font-size: 16px; margin: 18px 0 6px; }
+.shopping-items { list-style: none; margin: 0; padding: 0; }
+.shopping-item { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eee; }
+.shopping-item input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.shopping-item-text { flex: 1; background: none; border: none; text-align: left; font-size: 16px; padding: 4px 0; cursor: text; color: inherit; }
+.shopping-item.checked .shopping-item-text { text-decoration: line-through; color: #999; }
+.shopping-item-edit { flex: 1; font-size: 16px; padding: 4px 6px; }
+.shopping-item-remove { background: none; border: none; color: #999; cursor: pointer; font-size: 16px; padding: 4px 8px; }
+.shopping-item-remove:hover { color: #c0392b; }
+
+/* My menu page */
+.my-menu-list { list-style: none; margin: 0; padding: 0; }
+.my-menu-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eee; }
+.my-menu-recipe { flex: 1; display: flex; align-items: center; gap: 12px; background: none; border: none; text-align: left; cursor: pointer; padding: 0; color: inherit; }
+.my-menu-recipe img, .my-menu-placeholder { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: #eee; flex: none; }
+.my-menu-title { font-weight: 600; font-size: 16px; }
+.my-menu-category { color: #777; font-size: 14px; margin-left: auto; }
+.my-menu-remove { width: auto; }
+
 @media print {
+  .shopping-add, .shopping-list-actions, .shopping-item-remove, .shopping-picker, .shopping-added { display: none !important; }
   @page { margin: 0.6in; }
   body, .app, .app-container, .main-content { background: white !important; color: black; }
   .app-container { display: block; }

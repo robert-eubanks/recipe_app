@@ -251,9 +251,36 @@ const v6 = async (conn) => {
   await conn.run('CREATE INDEX IF NOT EXISTS idx_recipe_made_before_recipe ON recipe_made_before(recipe_id)');
 };
 
+// Each person's private shopping list and running menu.
+//  - A shopping item is just a line of text, so quantities can be changed by
+//    hand. It remembers which recipe it came from (and that recipe's title, so
+//    the item still has its heading if the recipe is later deleted).
+//  - The menu is the set of recipes a person plans to cook.
+const v7 = async (conn) => {
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS shopping_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      checked INTEGER NOT NULL DEFAULT 0,
+      recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+      recipe_title TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_shopping_items_user ON shopping_items(user_id)');
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS menu_recipes (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, recipe_id)
+    )`);
+};
+
 const MIGRATIONS = [
   { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
   { version: 6, up: v6 },
+  { version: 7, up: v7 },
 ];
 
 module.exports = { MIGRATIONS };
