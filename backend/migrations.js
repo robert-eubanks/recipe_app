@@ -277,10 +277,32 @@ const v7 = async (conn) => {
     )`);
 };
 
+// v8: named menus ("Thanksgiving"), alongside each person's running menu.
+// Private to the owner unless they share it with the family.
+const v8 = async (conn) => {
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS menus (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      shared INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_menus_user ON menus(user_id)');
+  await conn.run(`
+    CREATE TABLE IF NOT EXISTS menu_entries (
+      menu_id INTEGER NOT NULL REFERENCES menus(id) ON DELETE CASCADE,
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (menu_id, recipe_id)
+    )`);
+};
+
 const MIGRATIONS = [
   { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
   { version: 6, up: v6 },
   { version: 7, up: v7 },
+  { version: 8, up: v8 },
 ];
 
 module.exports = { MIGRATIONS };

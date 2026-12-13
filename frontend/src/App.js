@@ -4,8 +4,10 @@ import './App.css';
 import RecipeGrid from './components/RecipeGrid';
 import RecipeIndex from './components/RecipeIndex';
 import MyCooking from './components/MyCooking';
-import MyMenu from './components/MyMenu';
+import MyMenu, { menuRecipes } from './components/MyMenu';
 import ShoppingList from './components/ShoppingList';
+import Menus from './components/Menus';
+import NamedMenu from './components/NamedMenu';
 import RecipeNav from './components/RecipeNav';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
@@ -20,6 +22,7 @@ import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
 import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
+import { groupByLetter } from './utils/indexing';
 
 const RECENT_COUNT = 10;
 const NEW_WINDOW_MONTHS = 2;
@@ -62,6 +65,27 @@ function readSortChoice() {
   }
 }
 
+// The list a recipe was opened from ({ label, ids }), so Previous / Next can
+// step through it. Kept for this tab only, so a reload keeps it.
+const NAV_LIST_KEY = 'recipe-nav-list';
+function readNavList() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(NAV_LIST_KEY));
+    return saved && typeof saved.label === 'string' && Array.isArray(saved.ids) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+function saveNavList(list) {
+  try {
+    if (list) sessionStorage.setItem(NAV_LIST_KEY, JSON.stringify(list));
+    else sessionStorage.removeItem(NAV_LIST_KEY);
+  } catch { /* storage unavailable: just this page */ }
+}
+
+// Lists whose recipes come from browseContent() below.
+const GRID_ROUTES = ['home', 'all', 'category', 'uncategorized', 'box', 'favorites', 'new-uncooked', 'search'];
+
 function App() {
   const { user, logout } = useContext(AuthContext);
   const route = useRoute();
@@ -76,6 +100,7 @@ function App() {
   const [sortBy, setSortBy] = useState(readSortChoice);
   const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [navList, setNavList] = useState(readNavList);
   const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while marking several as made
   const [bulkNotice, setBulkNotice] = useState(null);
   const accountRef = useRef(null);
@@ -195,7 +220,26 @@ function App() {
     return () => { cancelled = true; };
   }, [route.name, route.q]);
 
-  const handleSelectRecipe = (recipe) => navigate(paths.recipe(recipe.id));
+  // Opens a recipe and remembers the list it was picked from, in the order
+  // shown, for Previous / Next. Stepping with Previous / Next keeps that list;
+  // opening one from elsewhere (My cooking, the shopping list) forgets it.
+  // A screen that keeps its own list (a named menu) passes it as `fromList`.
+  const handleSelectRecipe = (recipe, fromList = null) => {
+    if (route.name !== 'recipe') {
+      const list = fromList || listOnScreen();
+      setNavList(list);
+      saveNavList(list);
+    }
+    navigate(paths.recipe(recipe.id));
+  };
+
+  function listOnScreen() {
+    const ids = (list) => list.map((r) => r.id);
+    if (GRID_ROUTES.includes(route.name)) return { label, ids: ids(gridRecipes) };
+    if (route.name === 'index') return { label: 'the index', ids: groupByLetter(recipes.filter(matchesFilter)).flatMap((g) => ids(g.recipes)) };
+    if (route.name === 'menu') return { label: 'My menu', ids: ids(menuRecipes(recipes)) };
+    return null;
+  }
 
   const uploadPhoto = async (recipeId, photoFile, imageCredit) => {
     const fd = new FormData();
@@ -428,7 +472,7 @@ function App() {
     navigate(path);
   };
 
-  const { heading, gridRecipes, emptyMessage, sortable, filterable, footer } = browseContent();
+  const { heading, label, gridRecipes, emptyMessage, sortable, filterable, footer } = browseContent();
 
   function browseContent() {
     const sorted = (list) => [...list].sort(SORTS[sortBy].compare);
@@ -442,11 +486,11 @@ function App() {
 
     if (route.name === 'search') {
       const { shown, emptyMessage: empty } = filtered(searchResults || [], 'No recipes match your search');
-      return { heading: `Search results (${shown.length})`, gridRecipes: shown, emptyMessage: empty, filterable: true };
+      return { heading: `Search results (${shown.length})`, label: 'Search results', gridRecipes: shown, emptyMessage: empty, filterable: true };
     }
     if (route.name === 'all') {
       const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet');
-      return { heading: `All recipes (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+      return { heading: `All recipes (${shown.length})`, label: 'All recipes', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'category') {
       const name = categories.find((c) => c.id === route.categoryId)?.name || 'Category';
@@ -454,30 +498,31 @@ function App() {
         recipes.filter((r) => r.category_id === route.categoryId),
         'No recipes in this category yet'
       );
-      return { heading: name, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+      return { heading: name, label: name, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'uncategorized') {
       const { shown, emptyMessage: empty } = filtered(recipes.filter((r) => !r.category_id), 'Every recipe has a category');
-      return { heading: 'Uncategorized', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+      return { heading: 'Uncategorized', label: 'Uncategorized', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'box') {
       const { shown, emptyMessage: empty } = filtered(
         recipes.filter((r) => r.in_my_box),
         'Your recipe box is empty. Recipes you add appear here, and you can add any other recipe with the "Add to my recipe box" button.'
       );
-      return { heading: `My recipe box (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+      return { heading: `My recipe box (${shown.length})`, label: 'My recipe box', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'favorites') {
       const { shown, emptyMessage: empty } = filtered(
         recipes.filter((r) => r.i_favorited),
         'You have no favorites yet. Use the ♡ Favorite button on a recipe to add one.'
       );
-      return { heading: `My favorites (${shown.length})`, gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
+      return { heading: `My favorites (${shown.length})`, label: 'My favorites', gridRecipes: sorted(shown), emptyMessage: empty, sortable: true, filterable: true };
     }
     if (route.name === 'new-uncooked') {
       // Not cooked by definition, so the cooked filter doesn't apply here.
       return {
         heading: `Added in the last ${NEW_WINDOW_MONTHS} months, not yet cooked`,
+        label: 'New & not cooked',
         gridRecipes: sorted(recipes.filter((r) => isRecentlyAdded(r) && !hasBeenCooked(r))),
         emptyMessage: 'Nothing new waiting to be cooked',
         sortable: true,
@@ -486,6 +531,7 @@ function App() {
     const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet. Use "+ Add recipe" at the top to add one.');
     return {
       heading: 'Recently added',
+      label: 'Recently added',
       gridRecipes: [...shown].sort(byNewest).slice(0, RECENT_COUNT),
       emptyMessage: empty,
       filterable: true,
@@ -597,6 +643,14 @@ function App() {
 
             <button
               type="button"
+              className={`sidebar-link ${route.name === 'menus' || route.name === 'named-menu' ? 'active' : ''}`}
+              onClick={() => go(paths.menus())}
+            >
+              Menus
+            </button>
+
+            <button
+              type="button"
               className={`sidebar-link ${route.name === 'shopping' ? 'active' : ''}`}
               onClick={() => go(paths.shopping())}
             >
@@ -676,8 +730,9 @@ function App() {
                 </button>
                 {selectedRecipe && (
                   <RecipeNav
-                    recipes={recipes.filter((r) => matchesFilter(r) || r.id === selectedRecipe.id)}
+                    recipes={navList?.ids.includes(selectedRecipe.id) ? recipes : recipes.filter((r) => matchesFilter(r) || r.id === selectedRecipe.id)}
                     recipe={selectedRecipe}
+                    list={navList}
                     onSelectRecipe={handleSelectRecipe}
                   />
                 )}
@@ -693,6 +748,7 @@ function App() {
                   onToggleFavorite={handleToggleFavorite}
                   onToggleMenu={handleToggleMenu}
                   onOpenShoppingList={() => go(paths.shopping())}
+                  onOpenMenus={() => go(paths.menus())}
                   onDelete={handleDeleteRecipe}
                   onCookCountChange={handleCookCountChange}
                   onMadeBeforeChange={handleMadeBeforeChange}
@@ -708,6 +764,21 @@ function App() {
               onRemove={(id) => handleToggleMenu(id, false)}
               onClear={handleClearMenu}
               onOpenShoppingList={() => go(paths.shopping())}
+            />
+          ) : screen === 'menus' ? (
+            <Menus
+              onOpenMenu={(id) => go(paths.namedMenu(id))}
+              onOpenRunningMenu={() => go(paths.menu())}
+              runningCount={menuCount}
+            />
+          ) : screen === 'named-menu' ? (
+            <NamedMenu
+              key={route.menuId}
+              menuId={route.menuId}
+              allRecipes={recipes}
+              onSelectRecipe={handleSelectRecipe}
+              onOpenShoppingList={() => go(paths.shopping())}
+              onDeleted={() => navigate(paths.menus(), { replace: true })}
             />
           ) : screen === 'shopping' ? (
             <ShoppingList onSelectRecipe={handleSelectRecipe} />

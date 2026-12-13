@@ -41,12 +41,45 @@ export function formatAmount(value, { unicode = false, decimal = false } = {}) {
   return whole === 0 ? frac : `${whole} ${frac}`;
 }
 
-// A metric (or other) amount given again right after the unit, as in
-// "¾ cup (75 g) cheese" or "½ cup/113 grams butter", is scaled too.
-const UNIT_WORD = '[a-zA-Z.]+';
-const SECOND = new RegExp(`^(\\s*${UNIT_WORD}\\s*[(/]\\s*)(${AMOUNT})(?:(\\s*(?:-|–|to)\\s*)(${AMOUNT}))?(?=\\s*(?:g|grams?|kg|ml|mL|l|L|liters?|litres?|oz|ounces?|lbs?|pounds?)\\b)`);
+// A weight or volume given again later in the line, in brackets or after a
+// slash, is scaled too: "¾ cup (75 g) cheese", "½ cup/113 grams butter",
+// "2 cups grated Gruyère (about 8 ½ ounces)". Something must come between it
+// and the leading amount, so a package size such as "1 (14 ounce) can" is left
+// alone; so is the "2" of a fraction like "1/2 oz", and a weight per piece,
+// "(1 ½ pounds each)".
+const METRIC_UNIT = /^(?:g|grams?|kg|kilograms?|ml|mL|milliliters?|millilitres?|l|L|liters?|litres?)$/;
+const MEASURE_UNIT = '(?:g|grams?|kg|kilograms?|ml|mL|milliliters?|millilitres?|l|L|liters?|litres?|oz|ounces?|lbs?|pounds?|cups?|tablespoons?|tbsp|teaspoons?|tsp|sticks?|quarts?|pints?)';
+const LATER = new RegExp(`(?<!\\d)([(/]\\s*(?:about\\s+|approx\\.?\\s+|approximately\\s+|roughly\\s+)?)(${AMOUNT})(?:(\\s*(?:-|–|to)\\s*)(${AMOUNT}))?(\\s*)(${MEASURE_UNIT})\\b(?!\\.?\\s+each\\b)`, 'g');
+
+// Unit words that change with the amount: "1 cup", "2 cups". Abbreviations
+// ("tbsp", "oz", "g") read the same either way and are left alone.
+const UNIT_FORMS = [
+  ['cup', 'cups'], ['tablespoon', 'tablespoons'], ['teaspoon', 'teaspoons'], ['pound', 'pounds'],
+  ['ounce', 'ounces'], ['quart', 'quarts'], ['pint', 'pints'], ['gallon', 'gallons'],
+  ['gram', 'grams'], ['kilogram', 'kilograms'], ['liter', 'liters'], ['litre', 'litres'],
+  ['milliliter', 'milliliters'], ['millilitre', 'millilitres'], ['clove', 'cloves'], ['can', 'cans'],
+  ['stick', 'sticks'], ['slice', 'slices'], ['sprig', 'sprigs'], ['bunch', 'bunches'], ['head', 'heads'],
+  ['package', 'packages'], ['jar', 'jars'], ['bottle', 'bottles'], ['piece', 'pieces'], ['handful', 'handfuls'],
+  ['stalk', 'stalks'], ['pinch', 'pinches'], ['dash', 'dashes'], ['drop', 'drops'], ['sheet', 'sheets'],
+];
+const SINGULAR = Object.fromEntries(UNIT_FORMS.map(([one, many]) => [many, one]));
+const PLURAL = Object.fromEntries(UNIT_FORMS);
+const UNIT_AFTER = /^(\s*)([a-zA-Z]+)(?![a-zA-Z-])/;
+
+// "1 cup" or less is singular ("½ cup"); more is plural ("1 ½ cups").
+function matchUnit(rest, amount) {
+  const m = rest.match(UNIT_AFTER);
+  if (!m) return rest;
+  const word = m[2];
+  const lower = word.toLowerCase();
+  const wanted = amount > 1 + 1e-9 ? PLURAL[lower] || (SINGULAR[lower] && lower) : SINGULAR[lower] || (PLURAL[lower] && lower);
+  if (!wanted || wanted === lower) return rest;
+  const cased = word === word.toUpperCase() && word.length > 1 ? wanted.toUpperCase() : word[0] === word[0].toUpperCase() ? wanted[0].toUpperCase() + wanted.slice(1) : wanted;
+  return `${m[1]}${cased}${rest.slice(m[0].length)}`;
+}
 
 // Scales an amount or range, keeping how it was written: "½", "1/2" or "0.5".
+// Answers with the text and the largest new value (which decides "cup" or "cups").
 function scaleAmounts(first, joiner, second, factor, { metric = false } = {}) {
   const values = [first, second].filter(Boolean).map(parseAmount);
   if (values.some((v) => !Number.isFinite(v))) return null;
@@ -55,7 +88,7 @@ function scaleAmounts(first, joiner, second, factor, { metric = false } = {}) {
   // A gram or milliliter amount reads as a decimal ("62.5g"), never "62 1/2g".
   const style = { unicode: new RegExp(`[${U}]`).test(source), decimal: source.includes('.') || (metric && !fraction) };
   const [a, b] = values.map((v) => formatAmount(v * factor, style));
-  return `${a}${second ? `${joiner}${b}` : ''}`;
+  return { text: `${a}${second ? `${joiner}${b}` : ''}`, largest: Math.max(...values) * factor };
 }
 
 export function scaleLine(text, factor) {
@@ -69,14 +102,23 @@ export function scaleLine(text, factor) {
   if (!second && /^-[a-zA-Z]/.test(rest)) return text;
   const amount = scaleAmounts(first, joiner, second, factor);
   if (amount === null) return text;
+  // The unit may follow a package size: "2 (14-ounce) cans", "2 15-ounce cans".
+  // A size is never scaled.
+  const size = rest.match(/^\s*(?:\([^)]*\)|\d+(?:\.\d+)?-[a-zA-Z]+)/);
+  const sizeText = size ? size[0] : '';
+  rest = sizeText + matchUnit(rest.slice(sizeText.length), amount.largest);
 
-  const again = rest.match(SECOND);
-  if (again) {
-    const [all, lead, f2, j2, s2] = again;
-    const scaled = scaleAmounts(f2, j2, s2, factor, { metric: true });
-    if (scaled !== null) rest = `${lead}${scaled}${rest.slice(all.length)}`;
+  // Later amounts, only where some words separate them from the leading one.
+  const words = rest.slice(sizeText.length).search(/[a-zA-Z]/);
+  const start = words < 0 ? -1 : sizeText.length + words;
+  if (start >= 0) {
+    const later = rest.slice(start).replace(LATER, (all, lead, f2, j2, s2, gap, unit) => {
+      const scaled = scaleAmounts(f2, j2, s2, factor, { metric: METRIC_UNIT.test(unit) });
+      return scaled === null ? all : `${lead}${scaled.text}${matchUnit(`${gap}${unit}`, scaled.largest)}`;
+    });
+    rest = rest.slice(0, start) + later;
   }
-  return `${space}${amount}${rest}`;
+  return `${space}${amount.text}${rest}`;
 }
 
 export const SCALES = [

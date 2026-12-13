@@ -699,3 +699,29 @@
 .recipe-card-check { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; accent-color: #9c4a3c; z-index: 1; }
 .recipe-card-checked { outline: 3px solid #9c4a3c; outline-offset: -3px; }
 @media print { .bulk-made-bar { display: none; } }
+
+/* Named menus */
+.menus-list { list-style: none; margin: 0 0 16px; padding: 0; }
+.menus-list li { border-bottom: 1px solid #eee; }
+.menus-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; background: none; border: none; text-align: left; padding: 10px 0; cursor: pointer; font: inherit; color: inherit; }
+.menus-entry:hover .menus-name { text-decoration: underline; }
+.menus-name { font-weight: 600; font-size: 16px; }
+.menus-meta { color: #777; font-size: 14px; }
+.menus-heading { font-size: 16px; margin: 24px 0 4px; }
+.menus-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 8px; }
+.menus-new-label { font-weight: 600; }
+.menus-new input[type="text"] { flex: 1 1 200px; padding: 6px 8px; font: inherit; }
+.menus-share { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.named-menu-about { color: #555; font-size: 14px; margin: -4px 0 12px; }
+.named-menu-delete { color: #a33; }
+.named-menu-rename { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.named-menu-rename input { font: inherit; font-size: 18px; padding: 4px 8px; }
+.menu-picker { margin: 12px 0; padding: 12px; background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 8px; max-width: 480px; }
+.menu-picker-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.menu-picker-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.menu-picker-list li { padding: 4px 0; }
+.menu-picker-meta, .menu-picker-empty { color: #777; font-size: 14px; }
+.menu-picker-new { display: flex; flex-wrap: wrap; gap: 8px; }
+.menu-picker-new input { flex: 1 1 180px; padding: 6px 8px; font: inherit; }
+.menu-picker-all { margin-top: 8px; }
+@media print { .menu-picker, .menus-new { display: none; } }

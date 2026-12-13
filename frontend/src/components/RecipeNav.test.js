@@ -47,3 +47,21 @@ test('the end buttons are disabled, and a category of one shows nothing', () => 
   view = mount(<RecipeNav recipes={recipes} recipe={recipes[3]} onSelectRecipe={() => {}} />); // the only dessert
   expect(view.container.innerHTML).toBe('');
 });
+
+test('steps through the list the recipe was opened from, in its order', () => {
+  const list = { label: 'My favorites', ids: [4, 2, 6, 99] }; // 99 has since been deleted
+  const at = neighbors(recipes, recipes[1], list); // avgolemono
+  expect([at.prev.title, at.next.title, at.position, at.total, at.label]).toEqual(['Brownies', 'Jam', 2, 3, 'My favorites']);
+  expect(neighbors(recipes, recipes[5], list).next).toBeNull(); // Jam is last; the deleted one is skipped
+});
+
+test('a recipe that is not in the list falls back to its category', () => {
+  const at = neighbors(recipes, recipes[0], { label: 'My favorites', ids: [4, 2] }); // Pho
+  expect([at.prev.title, at.total, at.label]).toEqual(['Minestrone', 3, 'Soups']);
+});
+
+test('shows the list name', () => {
+  view = mount(<RecipeNav recipes={recipes} recipe={recipes[3]} list={{ label: 'Search results', ids: [4, 5] }} onSelectRecipe={() => {}} />);
+  expect(view.container.textContent).toContain('1 of 2 in Search results');
+  expect(view.container.querySelector('nav').getAttribute('aria-label')).toBe('Recipes in Search results');
+});

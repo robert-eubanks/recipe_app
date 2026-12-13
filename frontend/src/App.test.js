@@ -59,6 +59,7 @@ afterEach(() => {
   if (view) view.unmount();
   vi.resetAllMocks();
   localStorage.clear(); // the remembered sort order
+  sessionStorage.clear(); // the list Previous / Next steps through
 });
 
 test('header shows the new title and no subtitle', async () => {
@@ -506,4 +507,59 @@ test('marking several is not offered when everything shown is already cooked, an
   click(byText(view.container, 'button', 'Cancel'));
   expect(view.container.querySelectorAll('.recipe-card-check')).toHaveLength(0);
   expect(view.container.querySelector('.bulk-made-start')).not.toBeNull();
+});
+
+test('Previous / Next step through the list the recipe was opened from', async () => {
+  const faved = recipes.map((r) => ([3, 8, 12].includes(r.id) ? { ...r, i_favorited: 1 } : r));
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: faved });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  window.history.replaceState(null, '', '/favorites');
+  view = mount(<App />);
+  await flush();
+  expect(cardTitles()).toEqual(['Recipe 12', 'Recipe 3', 'Recipe 8']); // A-Z: "12" sorts before "3"
+
+  click([...view.container.querySelectorAll('.recipe-card')].find((c) => c.querySelector('.recipe-card-title').textContent === 'Recipe 3'));
+  await flush();
+  const nav = () => view.container.querySelector('.recipe-nav');
+  expect(nav().querySelector('.recipe-nav-position').textContent).toBe('2 of 3 in My favorites');
+  click(byText(nav(), 'button', 'Next ›'));
+  await flush();
+  expect(window.location.pathname).toBe('/recipe/8');
+  expect(nav().querySelector('.recipe-nav-position').textContent).toBe('3 of 3 in My favorites'); // still the same list
+});
+
+test('a recipe opened from outside a list steps through its category', async () => {
+  window.history.replaceState(null, '', '/recipe/3');
+  await renderApp();
+  expect(view.container.querySelector('.recipe-nav-position').textContent).toMatch(/ in Soup$/);
+});
+
+test('Menus in the sidebar lists named menus, and a menu opens at its own address', async () => {
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: recipes });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url === '/api/menus') return Promise.resolve({ data: { mine: [{ id: 4, name: 'Party', shared: false, is_mine: true, owner: 'me', recipe_count: 1 }], shared: [] } });
+    if (url === '/api/menus/4') return Promise.resolve({ data: { menu: { id: 4, name: 'Party', shared: false, is_mine: true, owner: 'me', recipe_count: 1 }, recipes: [{ id: 5, title: 'Recipe 5' }] } });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  window.history.replaceState(null, '', '/');
+  view = mount(<App />);
+  await flush();
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Menus'));
+  await flush();
+  expect(window.location.pathname).toBe('/menus');
+  click([...view.container.querySelectorAll('.menus-entry')].find((e) => e.textContent.startsWith('Party')));
+  await flush();
+  expect(window.location.pathname).toBe('/menus/4');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Party (1)');
+
+  click(view.container.querySelector('.my-menu-recipe'));
+  await flush();
+  expect(window.location.pathname).toBe('/recipe/5');
+  expect(view.container.querySelector('.recipe-nav')).toBeNull(); // a one-recipe list has no Previous / Next
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(window.location.pathname).toBe('/menus/4');
 });
