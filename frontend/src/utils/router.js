@@ -13,6 +13,8 @@ export const paths = {
   favorites: () => '/favorites',
   cooking: () => '/cooking',
   menu: () => '/menu',
+  menus: () => '/menus',
+  namedMenu: (id) => `/menus/${id}`,
   shopping: () => '/shopping',
   index: () => '/index',
   category: (id) => `/category/${id}`,
@@ -29,6 +31,7 @@ export function parseRoute(pathname, search = '') {
   let m;
   if ((m = path.match(/^\/recipe\/(\d+)$/))) return { name: 'recipe', recipeId: Number(m[1]) };
   if ((m = path.match(/^\/category\/(\d+)$/))) return { name: 'category', categoryId: Number(m[1]) };
+  if ((m = path.match(/^\/menus\/(\d+)$/))) return { name: 'named-menu', menuId: Number(m[1]) };
   if (path === '/all') return { name: 'all' };
   if (path === '/uncategorized') return { name: 'uncategorized' };
   if (path === '/new-uncooked') return { name: 'new-uncooked' };
@@ -36,6 +39,7 @@ export function parseRoute(pathname, search = '') {
   if (path === '/favorites') return { name: 'favorites' };
   if (path === '/cooking') return { name: 'cooking' };
   if (path === '/menu') return { name: 'menu' };
+  if (path === '/menus') return { name: 'menus' };
   if (path === '/shopping') return { name: 'shopping' };
   if (path === '/index') return { name: 'index' };
   if (path === '/search') return { name: 'search', q: new URLSearchParams(search).get('q') || '' };
@@ -47,7 +51,7 @@ export function parseRoute(pathname, search = '') {
 }
 
 // Routes that show a list of recipes. "Back" and "Cancel" return to the last one.
-export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'favorites', 'cooking', 'menu', 'shopping', 'index', 'search'].includes(route.name);
+export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'favorites', 'cooking', 'menu', 'menus', 'named-menu', 'shopping', 'index', 'search'].includes(route.name);
 
 const listeners = new Set();
 const read = () => window.location.pathname + window.location.search;

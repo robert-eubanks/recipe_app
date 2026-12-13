@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import AddToShoppingList from './AddToShoppingList';
 
+// The recipes on your menu, A-Z.
+export const menuRecipes = (recipes) =>
+  recipes.filter((r) => r.on_my_menu).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+
 // Your running menu: the recipes you plan to cook, private to you. Everything
 // on it can go to your shopping list in one step.
 function MyMenu({ recipes, onSelectRecipe, onRemove, onClear, onOpenShoppingList }) {
   const [picking, setPicking] = useState(false);
   const [added, setAdded] = useState(null);
-  const menu = recipes.filter((r) => r.on_my_menu).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+  const menu = menuRecipes(recipes);
 
   const clear = () => {
     if (window.confirm('Take every recipe off your menu?')) onClear();

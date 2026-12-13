@@ -5,12 +5,13 @@ import { getLayoutComponent } from '../layouts';
 import CookedToday from './CookedToday';
 import CookHistory from './CookHistory';
 import AddToShoppingList from './AddToShoppingList';
+import MenuPicker from './MenuPicker';
 import Comments from './Comments';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 import { describeError } from '../utils/errors';
 
-function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onToggleMenu, onCookCountChange, onMadeBeforeChange, onOpenShoppingList }) {
+function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggleBox, onToggleFavorite, onToggleMenu, onCookCountChange, onMadeBeforeChange, onOpenShoppingList, onOpenMenus }) {
   const [isEditing, setIsEditing] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [cookSummary, setCookSummary] = useState(null);
@@ -19,6 +20,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   const [saving, setSaving] = useState(false);
   const [shopping, setShopping] = useState(false); // the ingredient picker is open
   const [shoppingAdded, setShoppingAdded] = useState(null);
+  const [pickingMenus, setPickingMenus] = useState(false); // the named-menu picker is open
   const form = useRecipeFormState(recipe);
   const { isDirty, reset, cleanFormData } = form;
 
@@ -177,6 +179,9 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
             {recipe.on_my_menu ? '✓ On my menu' : 'Add to menu'}
           </button>
         )}
+        <button type="button" className="btn btn-secondary" aria-expanded={pickingMenus} onClick={() => setPickingMenus((open) => !open)}>
+          Menus…
+        </button>
         <button type="button" className="btn btn-secondary" onClick={() => { setShoppingAdded(null); setShopping(true); }} disabled={shopping}>
           Add to shopping list
         </button>
@@ -191,6 +196,9 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
           Added {shoppingAdded} {shoppingAdded === 1 ? 'item' : 'items'} to your shopping list.
           {onOpenShoppingList && <>{' '}<button type="button" className="link-button" onClick={onOpenShoppingList}>View list</button></>}
         </p>
+      )}
+      {pickingMenus && (
+        <MenuPicker recipe={recipe} onClose={() => setPickingMenus(false)} onOpenMenus={onOpenMenus} />
       )}
       {shopping && (
         <AddToShoppingList
