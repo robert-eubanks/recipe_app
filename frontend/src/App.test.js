@@ -563,3 +563,26 @@ test('Menus in the sidebar lists named menus, and a menu opens at its own addres
   click(byText(view.container, 'button', '← Back to list'));
   expect(window.location.pathname).toBe('/menus/4');
 });
+
+test('the sidebar can be hidden and shown again, and remembers which', async () => {
+  window.history.replaceState(null, '', '/');
+  await renderApp();
+  const sidebar = () => view.container.querySelector('.sidebar');
+  const button = () => view.container.querySelector('.sidebar-collapse');
+  expect(sidebar().classList.contains('sidebar-collapsed')).toBe(false);
+  expect(button().getAttribute('aria-label')).toBe('Hide the sidebar');
+  expect(button().getAttribute('aria-expanded')).toBe('true');
+
+  click(button());
+  expect(sidebar().classList.contains('sidebar-collapsed')).toBe(true);
+  expect(button().getAttribute('aria-label')).toBe('Show the sidebar');
+  expect(button().getAttribute('aria-expanded')).toBe('false');
+  expect(localStorage.getItem('sidebar-collapsed')).toBe('1');
+
+  view.unmount();
+  await renderApp(); // a later visit starts hidden
+  expect(sidebar().classList.contains('sidebar-collapsed')).toBe(true);
+  click(button());
+  expect(sidebar().classList.contains('sidebar-collapsed')).toBe(false);
+  expect(localStorage.getItem('sidebar-collapsed')).toBe('0');
+});
