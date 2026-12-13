@@ -56,6 +56,16 @@ const SORTS = {
     compare: (a, b) => (b.cook_count || 0) - (a.cook_count || 0) || SORTS.name.compare(a, b),
   },
 };
+// Whether the sidebar is folded away on wide screens; remembered per browser.
+const SIDEBAR_KEY = 'sidebar-collapsed';
+function readSidebarCollapsed() {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function readSortChoice() {
   try {
     const saved = localStorage.getItem(SORT_KEY);
@@ -97,6 +107,7 @@ function App() {
   const [error, setError] = useState(null);
   const errorRef = useRef(null);
   const [browseOpen, setBrowseOpen] = useState(false); // the sidebar, on small screens
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed); // on wide screens
   const [sortBy, setSortBy] = useState(readSortChoice);
   const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -143,6 +154,13 @@ function App() {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [accountOpen]);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((collapsed) => {
+      try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '0' : '1'); } catch { /* just this visit */ }
+      return !collapsed;
+    });
+  };
 
   const changeSort = (value) => {
     setSortBy(value);
@@ -597,7 +615,19 @@ function App() {
       </header>
 
       <div className="app-container">
-        <aside className={`sidebar ${browseOpen ? 'sidebar-open' : ''}`}>
+        <aside className={`sidebar ${browseOpen ? 'sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+          {/* Wide screens only: folds the sidebar to a thin strip to give the recipes more room. */}
+          <button
+            type="button"
+            className="sidebar-collapse"
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="browse-nav"
+            aria-label={sidebarCollapsed ? 'Show the sidebar' : 'Hide the sidebar'}
+            title={sidebarCollapsed ? 'Show the sidebar' : 'Hide the sidebar'}
+            onClick={toggleSidebar}
+          >
+            <span aria-hidden="true">{sidebarCollapsed ? '»' : '«'}</span>
+          </button>
           {/* Only shown on small screens, where the list would otherwise push the recipes down. */}
           <button
             type="button"

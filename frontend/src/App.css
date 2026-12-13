@@ -21,6 +21,27 @@
   flex-direction: column;
 }
 
+.sidebar { position: relative; transition: width 0.15s ease, padding 0.15s ease; }
+.sidebar-collapse {
+  align-self: flex-end;
+  background: none;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  width: 28px;
+  height: 28px;
+  margin: -8px -8px 4px 0;
+  font-size: 16px;
+  line-height: 1;
+  color: #666;
+  cursor: pointer;
+  flex: none;
+}
+.sidebar-collapse:hover { background: #f5f5f5; color: #333; }
+.sidebar-collapse:focus-visible { outline: 2px solid #4a90d9; outline-offset: 1px; }
+.sidebar.sidebar-collapsed { width: 44px; padding: 20px 8px; overflow: hidden; }
+.sidebar.sidebar-collapsed .sidebar-collapse { align-self: center; margin: -8px 0 0; }
+.sidebar.sidebar-collapsed nav { display: none; }
+
 .main-content {
   flex: 1;
   padding: 24px;
@@ -378,6 +399,10 @@
   }
   .sidebar .sidebar-toggle { display: flex; }
   .sidebar:not(.sidebar-open) nav { display: none; }
+  /* Small screens fold the sidebar with "Browse recipes" instead. */
+  .sidebar-collapse { display: none; }
+  .sidebar.sidebar-collapsed { width: 100%; padding: 8px 16px; overflow-y: auto; }
+  .sidebar.sidebar-collapsed.sidebar-open nav { display: block; }
   .main-content { padding: 16px; }
   .header-actions { order: 2; }
 
@@ -725,3 +750,4 @@
 .menu-picker-new input { flex: 1 1 180px; padding: 6px 8px; font: inherit; }
 .menu-picker-all { margin-top: 8px; }
 @media print { .menu-picker, .menus-new { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
