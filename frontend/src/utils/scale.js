@@ -8,9 +8,9 @@ const U = Object.keys(UNICODE).join('');
 
 // One amount: "1 1/2", "1 ½", "1½", "1/2", "½", "1.5", "2".
 const AMOUNT = `(?:\\d+\\s+\\d+/\\d+|\\d+\\s*[${U}]|\\d+/\\d+|[${U}]|\\d*\\.\\d+|\\d+)`;
-const LEADING = new RegExp(`^(\\s*)(${AMOUNT})(?:(\\s*(?:-|–|to)\\s*)(${AMOUNT}))?(?=$|[\\s,)]|[a-zA-Z])`);
+export const AMOUNT_AT_START = new RegExp(`^(\\s*)(${AMOUNT})(?:(\\s*(?:-|–|to)\\s*)(${AMOUNT}))?(?=$|[\\s,)]|[a-zA-Z])`);
 
-function parseAmount(s) {
+export function parseAmount(s) {
   const t = s.trim();
   let m;
   if ((m = t.match(/^(\d+)\s+(\d+)\/(\d+)$/))) return Number(m[1]) + Number(m[2]) / Number(m[3]);
@@ -67,7 +67,7 @@ const PLURAL = Object.fromEntries(UNIT_FORMS);
 const UNIT_AFTER = /^(\s*)([a-zA-Z]+)(?![a-zA-Z-])/;
 
 // "1 cup" or less is singular ("½ cup"); more is plural ("1 ½ cups").
-function matchUnit(rest, amount) {
+export function matchUnit(rest, amount) {
   const m = rest.match(UNIT_AFTER);
   if (!m) return rest;
   const word = m[2];
@@ -94,7 +94,7 @@ function scaleAmounts(first, joiner, second, factor, { metric = false } = {}) {
 export function scaleLine(text, factor) {
   if (factor === 1 || typeof text !== 'string') return text;
   const normal = text.replace(/(\d)\u2044(\d)/g, '$1/$2'); // "1⁄2", the fraction slash
-  const m = normal.match(LEADING);
+  const m = normal.match(AMOUNT_AT_START);
   if (!m) return text;
   const [whole, space, first, joiner, second] = m;
   let rest = normal.slice(whole.length);

@@ -22,20 +22,20 @@ function render(props = {}) {
 
 test('lists only the recipes on your menu, by name', () => {
   const { onSelectRecipe } = render();
-  expect(view.container.querySelector('.browse-heading').textContent).toBe('My menu (2)');
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('This week (2)');
   expect([...view.container.querySelectorAll('.my-menu-title')].map((t) => t.textContent)).toEqual(['apple pie', 'Tacos']);
   click(view.container.querySelector('.my-menu-recipe'));
   expect(onSelectRecipe).toHaveBeenCalledWith(recipes[1]);
 });
 
-test('Remove takes one recipe off; Clear menu asks first', () => {
+test('Remove takes one recipe off; Clear this week asks first', () => {
   const { onRemove, onClear } = render();
-  click(view.container.querySelector('button[aria-label="Take Tacos off the menu"]'));
+  click(view.container.querySelector('button[aria-label="Take Tacos off this week"]'));
   expect(onRemove).toHaveBeenCalledWith(1);
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-  click(byText(view.container, 'button', 'Clear menu'));
+  click(byText(view.container, 'button', 'Clear this week'));
   expect(onClear).not.toHaveBeenCalled();
-  click(byText(view.container, 'button', 'Clear menu'));
+  click(byText(view.container, 'button', 'Clear this week'));
   expect(onClear).toHaveBeenCalled();
   window.confirm.mockRestore();
 });
@@ -55,6 +55,6 @@ test('Add all to shopping list picks from every recipe on the menu', async () =>
 
 test('an empty menu says how to add to it', () => {
   view = mount(<MyMenu recipes={[recipes[2]]} onSelectRecipe={() => {}} onRemove={() => {}} onClear={() => {}} onOpenShoppingList={() => {}} />);
-  expect(view.container.textContent).toContain('Your menu is empty');
+  expect(view.container.textContent).toContain('Nothing planned yet');
   expect(byText(view.container, 'button', 'Add all to shopping list')).toBeUndefined();
 });

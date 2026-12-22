@@ -6,7 +6,7 @@
 
 .star-rating .star {
   font-size: 18px;
-  color: #ccc;
+  color: #949494;
 }
 
 .star-rating .star.star-filled {
@@ -15,4 +15,8 @@
 
 .star-rating-interactive .star {
   cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  line-height: 1;
 }

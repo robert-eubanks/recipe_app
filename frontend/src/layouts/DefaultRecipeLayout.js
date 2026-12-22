@@ -1,5 +1,6 @@
 import React from 'react';
 import StarRating from '../components/StarRating';
+import { formatTimestampDay } from '../utils/dates';
 import './DefaultRecipeLayout.css';
 
 // Groups a flat [{id, text, section}] array into consecutive runs sharing
@@ -41,7 +42,7 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
           {recipe.owner_username && <p className="recipe-display-byline recipe-display-added-by">Added by {recipe.owner_username}</p>}
           {recipe.updated_at && (
             <p className="recipe-display-updated">
-              Updated {new Date(recipe.updated_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+              Updated {formatTimestampDay(recipe.updated_at)}
             </p>
           )}
         </div>

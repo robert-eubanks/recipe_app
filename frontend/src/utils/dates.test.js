@@ -24,3 +24,15 @@ test('describeDay says today and yesterday, otherwise the full date', () => {
   expect(describeDay('2026-10-20')).toBe(formatDay('2026-10-20'));
   expect(formatDay('2026-10-20')).toContain('2026');
 });
+
+test('a server timestamp is shown as the local day, not the UTC one', async () => {
+  const { formatTimestampDay } = await import('./dates');
+  const before = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    expect(formatTimestampDay('2026-06-15 02:00:00')).toMatch(/14/); // 10 pm on the 14th
+    expect(formatTimestampDay('2026-06-15 12:00:00')).toMatch(/15/);
+  } finally {
+    if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+  }
+});

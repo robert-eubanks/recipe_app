@@ -207,11 +207,11 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
         )}
         {onToggleMenu && (
           <button type="button" className={`recipe-action-more btn ${recipe.on_my_menu ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.on_my_menu} onClick={() => onToggleMenu(recipe.id, !recipe.on_my_menu)}>
-            {recipe.on_my_menu ? '✓ On my menu' : 'Add to menu'}
+            {recipe.on_my_menu ? '✓ This week' : 'Add to this week'}
           </button>
         )}
         <button type="button" className="btn btn-secondary recipe-action-more" aria-expanded={pickingMenus} onClick={() => setPickingMenus((open) => !open)}>
-          Menus…
+          Add to saved menu…
         </button>
         <button type="button" className="btn btn-secondary recipe-action-main" onClick={() => { setShoppingAdded(null); setShopping(true); }} disabled={shopping}>
           Add to shopping list

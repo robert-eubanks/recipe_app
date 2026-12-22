@@ -351,13 +351,13 @@ test('an older summary response that arrives late is ignored', async () => {
 
 test('Print prints the page with the recipe title as the document title, then restores it', async () => {
   await render();
-  document.title = 'Eat Me';
+  document.title = 'Second Helpings';
   const titles = [];
   const print = vi.spyOn(window, 'print').mockImplementation(() => titles.push(document.title));
   click(byText(view.container, 'button', 'Print'));
   expect(print).toHaveBeenCalled();
   expect(titles).toEqual(['Osso Buco']);
-  expect(document.title).toBe('Eat Me');
+  expect(document.title).toBe('Second Helpings');
   print.mockRestore();
 });
 
@@ -428,11 +428,11 @@ test('a failed "We\'ve made this" says so and changes nothing', async () => {
 test('Add to menu toggles the recipe on and off your menu', async () => {
   const onToggleMenu = vi.fn();
   await render({ onToggleMenu });
-  click(byText(view.container, 'button', 'Add to menu'));
+  click(byText(view.container, 'button', 'Add to this week'));
   expect(onToggleMenu).toHaveBeenCalledWith(7, true);
   view.unmount();
   await render({ onToggleMenu }, { ...baseRecipe, on_my_menu: 1 });
-  const on = byText(view.container, 'button', '✓ On my menu');
+  const on = byText(view.container, 'button', '✓ This week');
   expect(on.getAttribute('aria-pressed')).toBe('true');
   click(on);
   expect(onToggleMenu).toHaveBeenLastCalledWith(7, false);

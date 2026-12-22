@@ -24,7 +24,7 @@ test('lists the running menu, your menus, and menus shared by family', async () 
   await flush();
   const entries = [...view.container.querySelectorAll('.menus-entry')].map((e) => e.textContent);
   expect(entries).toEqual([
-    'My menuyour running menu · 4 recipes · private',
+    'This weekwhat you plan to cook · 4 recipes · private',
     'Thanksgiving3 recipes · shared with family',
     'Weeknights1 recipe · private',
     'Picnicby alice · 2 recipes',

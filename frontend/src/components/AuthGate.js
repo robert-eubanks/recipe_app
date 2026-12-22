@@ -76,7 +76,7 @@ function AuthGate({ children }) {
     return (
       <div className="login-screen">
         <div className="login-card">
-          <h1>Eat Me</h1>
+          <h1>Second Helpings</h1>
           <p role="alert">Couldn't reach the server. Check your connection and try again.</p>
           <button type="button" onClick={check}>Try again</button>
         </div>

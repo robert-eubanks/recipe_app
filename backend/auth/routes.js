@@ -149,7 +149,7 @@ function createAuthRouter({ db, mailer, config }) {
     const token = await svc.issueToken(db, user.id, 'reset', svc.RESET_MS);
     await mailer.send({
       to: user.email,
-      subject: 'Reset your Recipe App password',
+      subject: 'Reset your Second Helpings password',
       text: `Hi ${user.username},\n\nSomeone (hopefully you) asked to reset your password. This link works once and expires in 1 hour:\n\n${link('/reset-password', token)}\n\nIf you didn't ask for this, you can ignore this email; your password hasn't changed.\n`,
     });
   }
@@ -216,7 +216,7 @@ function createAuthRouter({ db, mailer, config }) {
       if (!changed) return res.status(400).json({ error: BAD_LINK_RESET });
       await mailer.send({
         to: user.email,
-        subject: 'Your Recipe App password was changed',
+        subject: 'Your Second Helpings password was changed',
         text: `Hi ${user.username},\n\nYour password was just changed. If this wasn't you, contact the administrator right away.\n`,
       });
       res.json({ message: 'Password updated. Please sign in.' });
@@ -241,7 +241,7 @@ function createAuthRouter({ db, mailer, config }) {
       await svc.deleteUserSessions(db, req.user.id, getSessionToken(req)); // keep this device signed in
       await mailer.send({
         to: req.user.email,
-        subject: 'Your Recipe App password was changed',
+        subject: 'Your Second Helpings password was changed',
         text: `Hi ${req.user.username},\n\nYour password was just changed. If this wasn't you, contact the administrator right away.\n`,
       });
       res.json({ message: 'Password updated' });
@@ -267,8 +267,8 @@ function createAdminRouter({ db, mailer, config }) {
     const url = link('/accept-invite', token);
     const sent = await mailer.send({
       to: user.email,
-      subject: "You're invited to Recipe App",
-      text: `${inviterName} invited you to Recipe App.\n\nUse this link to choose your username and password. It works once and expires in 7 days:\n\n${url}\n`,
+      subject: "You're invited to Second Helpings",
+      text: `${inviterName} invited you to Second Helpings.\n\nUse this link to choose your username and password. It works once and expires in 7 days:\n\n${url}\n`,
     });
     return deliveryInfo(sent, url);
   }
@@ -329,7 +329,7 @@ function createAdminRouter({ db, mailer, config }) {
       const url = link('/reset-password', token);
       const sent = await mailer.send({
         to: user.email,
-        subject: 'Reset your Recipe App password',
+        subject: 'Reset your Second Helpings password',
         text: `Hi ${user.username},\n\n${req.user.username} sent you a link to set a new password. It works once and expires in 1 hour:\n\n${url}\n`,
       });
       res.json(deliveryInfo(sent, url));

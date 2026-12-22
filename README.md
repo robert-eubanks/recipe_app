@@ -251,6 +251,9 @@ Frontend is configured to proxy to `localhost:5000`. Make sure backend is runnin
 
 ## Future Enhancements
 
+- [ ] **Change the web address**: the app is now called Second Helpings, but it still lives at
+  `eatme.fly.dev`. Point a domain at the Fly app, set `APP_URL` in `fly.toml` to it (email links
+  use it), and check the sender name in the `MAIL_FROM` setting on Fly.
 - User authentication
 - Image uploads for recipes
 - Recipe ratings and notes

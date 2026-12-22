@@ -38,15 +38,15 @@ function Menus({ onOpenMenu, onOpenRunningMenu, runningCount }) {
   return (
     <section className="menus">
       <div className="browse-header">
-        <h2 className="browse-heading">Menus</h2>
+        <h2 className="browse-heading">Saved menus</h2>
       </div>
       {error && <div className="error-message" role="alert">{error}</div>}
 
       <ul className="menus-list">
         <li>
           <button type="button" className="menus-entry" onClick={onOpenRunningMenu}>
-            <span className="menus-name">My menu</span>
-            <span className="menus-meta">your running menu · {count(runningCount)} · private</span>
+            <span className="menus-name">This week</span>
+            <span className="menus-meta">what you plan to cook · {count(runningCount)} · private</span>
           </button>
         </li>
         {menus?.mine.map((m) => (

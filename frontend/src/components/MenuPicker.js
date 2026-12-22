@@ -3,7 +3,7 @@ import axios from 'axios';
 import { describeError } from '../utils/errors';
 
 // On a recipe: tick which of your named menus it is on, or start a new menu
-// with it. (Your running menu has its own "Add to menu" button.)
+// with it. ("This week" has its own button.)
 function MenuPicker({ recipe, onClose, onOpenMenus }) {
   const [menus, setMenus] = useState(null);
   const [error, setError] = useState(null);
@@ -59,11 +59,11 @@ function MenuPicker({ recipe, onClose, onOpenMenus }) {
   return (
     <div className="menu-picker" role="group" aria-label={`Menus for ${recipe.title}`}>
       <div className="menu-picker-header">
-        <strong>Put on a menu</strong>
+        <strong>Add to a saved menu</strong>
         <button type="button" className="link-button" onClick={onClose}>Done</button>
       </div>
       {error && <div className="error-message" role="alert">{error}</div>}
-      {menus && menus.length === 0 && <p className="menu-picker-empty">You have no named menus yet. Start one below.</p>}
+      {menus && menus.length === 0 && <p className="menu-picker-empty">You have no saved menus yet. Start one below.</p>}
       {menus && menus.length > 0 && (
         <ul className="menu-picker-list">
           {menus.map((m) => (
@@ -89,7 +89,7 @@ function MenuPicker({ recipe, onClose, onOpenMenus }) {
         <button type="submit" className="btn btn-secondary" disabled={!name.trim() || busy !== null}>Add to new menu</button>
       </form>
       {onOpenMenus && (
-        <button type="button" className="link-button menu-picker-all" onClick={onOpenMenus}>See all menus</button>
+        <button type="button" className="link-button menu-picker-all" onClick={onOpenMenus}>See all saved menus</button>
       )}
     </div>
   );
