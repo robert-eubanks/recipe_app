@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 
 // `initialQuery` is the search in the address bar, so the box shows it after a
 // reload or when following a link, and empties when you leave the search.
-function SearchBar({ onSearch, onClear, hasActiveSearch, initialQuery = '' }) {
+// `open` only matters on small screens, where the box is behind a search button.
+function SearchBar({ onSearch, onClear, hasActiveSearch, initialQuery = '', open = false, inputRef }) {
   const [query, setQuery] = useState(initialQuery);
   useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
 
@@ -17,8 +18,9 @@ function SearchBar({ onSearch, onClear, hasActiveSearch, initialQuery = '' }) {
   };
 
   return (
-    <form className="search-container" onSubmit={handleSearch} role="search">
+    <form className={`search-container ${open ? 'search-open' : ''}`} onSubmit={handleSearch} role="search">
       <input
+        ref={inputRef}
         type="text"
         className="search-input"
         value={query}

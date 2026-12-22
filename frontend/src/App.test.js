@@ -131,7 +131,7 @@ test('All recipes lists everything, sorted by name by default, and the sort can 
 test('home links on to every recipe when there are more than it shows', async () => {
   window.history.replaceState(null, '', '/');
   await renderApp();
-  click(byText(view.container, 'button', `See all ${recipes.length} recipes`));
+  click(byText(view.container, 'button', 'Browse all recipes'));
   expect(window.location.pathname).toBe('/all');
 });
 
@@ -152,7 +152,7 @@ test('recipes without a category get their own sidebar link', async () => {
 test('on small screens the browse list opens and closes, and closes after choosing', async () => {
   await renderApp();
   const sidebar = view.container.querySelector('.sidebar');
-  const toggle = sidebar.querySelector('.sidebar-toggle');
+  const toggle = view.container.querySelector('.sidebar-toggle');
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   click(toggle);
   expect(sidebar.classList.contains('sidebar-open')).toBe(true);
@@ -308,7 +308,66 @@ test('after a successful add, moving on does not ask', async () => {
   submit(view.container.querySelector('form.recipe-detail'));
   await flush();
   expect(window.confirm).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/recipe/99');
+});
+
+// Serves `recipes` until `saved` is set, then whatever that returns.
+async function renderWithSave(path, saved) {
+  let list = [...recipes];
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return list instanceof Error ? Promise.reject(list) : Promise.resolve({ data: list });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  const save = () => { list = saved; return Promise.resolve({ data: { id: 99 } }); };
+  axios.post.mockImplementation(save);
+  axios.put.mockImplementation(save);
+  window.history.replaceState(null, '', path);
+  view = mount(<App />);
+  await flush();
+}
+const savedNotice = () => view.container.querySelector('.saved-notice');
+
+test('a new recipe opens after saving and says so, even though the lists hide uncooked recipes', async () => {
+  localStorage.clear(); // the default "Cooked" filter
+  await renderWithSave('/add', [...recipes, { ...recipes[0], id: 99, title: 'New dish' }]);
+  type(view.container.querySelector('input[name="title"]'), 'New dish');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(window.location.pathname).toBe('/recipe/99');
+  expect(view.container.querySelector('.recipe-detail-wrapper').textContent).toContain('New dish');
+  expect(savedNotice().textContent).toContain('Recipe added');
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(savedNotice()).toBeNull();
+});
+
+test('if the recipes cannot be reloaded after adding, it shows that error, not "could not be found"', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await renderWithSave('/add', new Error('offline'));
+  type(view.container.querySelector('input[name="title"]'), 'New dish');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
   expect(window.location.pathname).toBe('/');
+  expect(view.container.querySelector('.error-message')).not.toBeNull();
+  expect(savedNotice()).toBeNull();
+});
+
+test('saving an edit stays on the recipe and says so', async () => {
+  const editable = { ...recipes[0], id: 98, title: 'Before', can_edit: true, rating_count: 0 };
+  recipes.push(editable);
+  try {
+    await renderWithSave('/recipe/98', [{ ...editable, title: 'After' }]);
+  } finally {
+    recipes.pop();
+  }
+  click(byText(view.container, 'button', 'Edit'));
+  type(view.container.querySelector('input[name="title"]'), 'After');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(view.container.querySelector('form.recipe-detail')).toBeNull();
+  expect(view.container.querySelector('.recipe-detail-wrapper').textContent).toContain('After');
+  expect(savedNotice().textContent).toContain('Changes saved');
 });
 
 test('a failed edit stays open and shows the error', async () => {
@@ -340,9 +399,8 @@ test('lists show only cooked recipes by default', async () => {
   localStorage.clear();
   window.history.replaceState(null, '', '/');
   await renderApp();
-  expect(pressed()).toBe('Cooked');
-  expect(cardTitles()).toEqual(['Fresh but cooked']); // home
   click(byText(view.container.querySelector('.sidebar'), 'button', 'All recipes'));
+  expect(pressed()).toBe('Cooked');
   expect(view.container.querySelector('.browse-heading').textContent).toBe('All recipes (1)');
   expect(cardTitles()).toEqual(['Fresh but cooked']);
 });
@@ -363,7 +421,7 @@ test('the filter switches to not-cooked or everything, and is remembered', async
   expect(pressed()).toBe('All');
 });
 
-test('the same filter applies to a category, the recipe box, the index and search', async () => {
+test('the same filter applies to a category, the recipe box and the index, but search shows every match', async () => {
   localStorage.clear();
   const boxed = recipes.map((r) => ({ ...r, in_my_box: r.id === 21 || r.id === 22 }));
   axios.get.mockImplementation((url) => {
@@ -387,8 +445,65 @@ test('the same filter applies to a category, the recipe box, the index and searc
   type(view.container.querySelector('.app-header input[type="text"]'), 'fresh');
   submit(view.container.querySelector('.app-header form'));
   await flush();
-  expect(view.container.querySelector('.browse-heading').textContent).toBe('Search results (1)');
-  expect(cardTitles()).toEqual(['Fresh but cooked']);
+  expect(view.container.querySelector('.browse-heading').textContent).toBe('Search results (2)');
+  expect(cardTitles()).toEqual(['Fresh but cooked', 'Fresh and new']);
+  expect(view.container.querySelector('.cooked-filter')).toBeNull();
+});
+
+test('home shows what was just added, cooked or not', async () => {
+  localStorage.clear(); // the default "Cooked" filter
+  await renderApp();
+  expect(cardTitles()).toHaveLength(10);
+  expect(cardTitles()[0]).toBe('Fresh and new');
+  expect(view.container.querySelector('.cooked-filter')).toBeNull();
+});
+
+test('a recipe opens at the top, and Back returns to the same place in the list', async () => {
+  window.history.replaceState(null, '', '/all');
+  await renderApp();
+  const main = view.container.querySelector('.main-content');
+  main.scrollTop = 640;
+  main.dispatchEvent(new Event('scroll'));
+  click(view.container.querySelectorAll('.recipe-card')[8]);
+  expect(main.scrollTop).toBe(0);
+  main.scrollTop = 300;
+  main.dispatchEvent(new Event('scroll'));
+  click(view.container.querySelector('.recipe-nav-next'));
+  expect(main.scrollTop).toBe(0);
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(main.scrollTop).toBe(640);
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Soup')); // a different list
+  expect(main.scrollTop).toBe(0);
+});
+
+test('on small screens the search box opens from its button, and stays open for a search', async () => {
+  await renderApp();
+  const box = () => view.container.querySelector('.search-container').classList.contains('search-open');
+  expect(box()).toBe(false);
+  click(view.container.querySelector('.search-toggle'));
+  expect(box()).toBe(true);
+  expect(document.activeElement).toBe(view.container.querySelector('.search-input'));
+  axios.get.mockResolvedValue({ data: [] });
+  await goTo('/search?q=soup');
+  expect(box()).toBe(true);
+  await goTo('/all');
+  expect(box()).toBe(false);
+});
+
+test('deleting names the recipe it is about to delete', async () => {
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: [{ ...recipes[0], can_edit: true }] });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  window.history.replaceState(null, '', '/recipe/1');
+  view = mount(<App />);
+  await flush();
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
+  click(byText(view.container, 'button', 'Delete'));
+  expect(window.confirm.mock.calls[0][0]).toContain('"Recipe 1"');
+  expect(axios.delete).not.toHaveBeenCalled();
 });
 
 test('when the filter hides everything in a list, it says how to see them', async () => {

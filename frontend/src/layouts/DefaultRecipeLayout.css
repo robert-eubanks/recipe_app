@@ -203,6 +203,12 @@
 }
 
 @media (max-width: 768px) {
+  .recipe-display-ingredients,
+  .recipe-display-step-text,
+  .recipe-display-tips-text {
+    font-size: 17px;
+  }
+
   .recipe-display-header {
     grid-template-columns: 1fr;
   }

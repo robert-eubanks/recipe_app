@@ -23,8 +23,10 @@ import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
 import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
 import { groupByLetter } from './utils/indexing';
+import { useScrollMemory } from './hooks/useScrollMemory';
 
 const RECENT_COUNT = 10;
+const SAVED_NOTICE_MS = 6000;
 const NEW_WINDOW_MONTHS = 2;
 
 // created_at is a UTC "YYYY-MM-DD HH:MM:SS" string from SQLite
@@ -106,7 +108,11 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const errorRef = useRef(null);
+  const mainRef = useRef(null);
+  useScrollMemory(mainRef, route);
   const [browseOpen, setBrowseOpen] = useState(false); // the sidebar, on small screens
+  const [searchOpen, setSearchOpen] = useState(false); // the search box, on small screens
+  const searchInputRef = useRef(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed); // on wide screens
   const [sortBy, setSortBy] = useState(readSortChoice);
   const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
@@ -114,6 +120,7 @@ function App() {
   const [navList, setNavList] = useState(readNavList);
   const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while marking several as made
   const [bulkNotice, setBulkNotice] = useState(null);
+  const [savedNotice, setSavedNotice] = useState(null); // { url, text }: shown only on the recipe just saved
   const accountRef = useRef(null);
 
   // The screen is decided by the address (see utils/router.js). The recipe on
@@ -144,6 +151,27 @@ function App() {
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [error]);
+
+  // On small screens the search box shows while there is a search, and folds
+  // away again on any other screen.
+  useEffect(() => {
+    setSearchOpen(route.name === 'search');
+  }, [route.url, route.name]);
+
+  const toggleSearch = () => {
+    setBrowseOpen(false);
+    setSearchOpen((open) => !open);
+  };
+  useEffect(() => {
+    if (searchOpen && route.name !== 'search') searchInputRef.current?.focus();
+  }, [searchOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The "saved" message goes away by itself.
+  useEffect(() => {
+    if (!savedNotice) return undefined;
+    const timer = setTimeout(() => setSavedNotice(null), SAVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [savedNotice]);
 
   // Close the account menu on any click outside it
   useEffect(() => {
@@ -179,9 +207,11 @@ function App() {
       const response = await axios.get('/api/recipes');
       setRecipes(response.data);
       setError(null);
+      return true;
     } catch (err) {
       setError(describeError(err, "Couldn't load recipes"));
       console.error(err);
+      return false;
     } finally {
       setLoading(false);
       setRecipesLoaded(true);
@@ -270,6 +300,21 @@ function App() {
   // photo didn't, say exactly that so nobody retries and creates a duplicate.
   const photoFailureMessage = (err) => describeError(err, 'Recipe saved, but its photo was not added');
 
+  // Shows a recipe that was just added. The lists may be hiding it (it isn't
+  // cooked yet, and they show only cooked recipes by default), so going back to
+  // one would look as if the save had failed. If the recipes can't be reloaded,
+  // goes home with that error instead of claiming the recipe doesn't exist.
+  const openNewRecipe = async (recipeId, photoError) => {
+    const loaded = await loadRecipes();
+    if (loaded) {
+      setNavList(null); // not opened from a list
+      saveNavList(null);
+      setSavedNotice({ url: paths.recipe(recipeId), text: 'Recipe added' });
+    }
+    if (loaded || photoError) setError(photoError);
+    navigate(loaded ? paths.recipe(recipeId) : paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
+  };
+
   const handleAddRecipe = async (recipeData, photoFile) => {
     setError(null); // a repeated failure then shows (and scrolls to) its message again
     let res;
@@ -289,9 +334,7 @@ function App() {
         console.error(err);
       }
     }
-    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
-    await loadRecipes();
-    setError(photoError);
+    await openNewRecipe(res.data.id, photoError);
     return true;
   };
 
@@ -319,9 +362,7 @@ function App() {
       photoError = photoFailureMessage(err);
       console.error(err);
     }
-    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
-    await loadRecipes();
-    setError(photoError);
+    await openNewRecipe(res.data.id, photoError);
     return true;
   };
 
@@ -344,8 +385,9 @@ function App() {
       }
     }
     // Stay on this recipe after saving; reloading the list refreshes it.
-    await loadRecipes();
-    setError(photoError);
+    const loaded = await loadRecipes();
+    if (loaded || photoError) setError(photoError);
+    if (loaded) setSavedNotice({ url: paths.recipe(selectedRecipe.id), text: 'Changes saved' });
     return true;
   };
 
@@ -471,7 +513,8 @@ function App() {
   };
 
   const handleDeleteRecipe = async (recipeId) => {
-    if (window.confirm('Are you sure you want to delete this recipe?')) {
+    const title = recipes.find((r) => r.id === recipeId)?.title;
+    if (window.confirm(`Delete ${title ? `"${title}"` : 'this recipe'}? This can't be undone.`)) {
       try {
         await axios.delete(`/api/recipes/${recipeId}`);
         navigate(lastBrowse.current, { replace: true });
@@ -503,8 +546,10 @@ function App() {
     };
 
     if (route.name === 'search') {
-      const { shown, emptyMessage: empty } = filtered(searchResults || [], 'No recipes match your search');
-      return { heading: `Search results (${shown.length})`, label: 'Search results', gridRecipes: shown, emptyMessage: empty, filterable: true };
+      // Every match, cooked or not: a search that quietly leaves some out
+      // looks as if those recipes don't exist.
+      const found = searchResults || [];
+      return { heading: `Search results (${found.length})`, label: 'Search results', gridRecipes: found, emptyMessage: 'No recipes match your search' };
     }
     if (route.name === 'all') {
       const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet');
@@ -546,16 +591,15 @@ function App() {
         sortable: true,
       };
     }
-    const { shown, emptyMessage: empty } = filtered(recipes, 'No recipes yet. Use "+ Add recipe" at the top to add one.');
+    // No cooked filter here either: what was just added is usually not cooked yet.
     return {
       heading: 'Recently added',
       label: 'Recently added',
-      gridRecipes: [...shown].sort(byNewest).slice(0, RECENT_COUNT),
-      emptyMessage: empty,
-      filterable: true,
-      footer: shown.length > RECENT_COUNT && (
+      gridRecipes: [...recipes].sort(byNewest).slice(0, RECENT_COUNT),
+      emptyMessage: 'No recipes yet. Use "+ Add" at the top to add one.',
+      footer: recipes.length > RECENT_COUNT && (
         <button type="button" className="btn btn-secondary show-all" onClick={() => go(paths.all())}>
-          See all {shown.length} recipes
+          Browse all recipes
         </button>
       ),
     };
@@ -569,13 +613,36 @@ function App() {
   return (
     <div className="app">
       <header className="app-header">
+        {/* Only shown on small screens, where the list would otherwise push the recipes down. */}
+        <button
+          type="button"
+          className="header-icon sidebar-toggle"
+          aria-expanded={browseOpen}
+          aria-controls="browse-nav"
+          aria-label="Browse recipes"
+          onClick={() => { setSearchOpen(false); setBrowseOpen((open) => !open); }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
         <h1>
           <button type="button" className="app-title" onClick={() => go(paths.home())}>
-            🍳 Eat Me
+            <span className="app-title-icon">🍳 </span>Eat Me
           </button>
         </h1>
 
+        <button
+          type="button"
+          className="header-icon search-toggle"
+          aria-expanded={searchOpen}
+          aria-label="Search"
+          onClick={toggleSearch}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /></svg>
+        </button>
+
         <SearchBar
+          open={searchOpen}
+          inputRef={searchInputRef}
           onSearch={handleSearch}
           onClear={handleClearSearch}
           hasActiveSearch={route.name === 'search'}
@@ -584,9 +651,9 @@ function App() {
 
         <div className="header-actions">
           <button type="button" className="header-action header-action-primary" onClick={() => go(paths.add())}>
-            + Add recipe
+            + Add<span className="wide-only"> recipe</span>
           </button>
-          <button type="button" className="header-action" onClick={() => go(paths.import())}>
+          <button type="button" className="header-action wide-only" onClick={() => go(paths.import())}>
             Import
           </button>
         </div>
@@ -604,6 +671,8 @@ function App() {
           </button>
           {accountOpen && (
             <div className="header-menu-popup" role="menu">
+              {/* On small screens the header has no room for the Import button. */}
+              <button type="button" role="menuitem" className="phone-only" onClick={() => go(paths.import())}>Import a recipe</button>
               {isAdmin && (
                 <button type="button" role="menuitem" onClick={() => go(paths.people())}>Manage people</button>
               )}
@@ -627,16 +696,6 @@ function App() {
             onClick={toggleSidebar}
           >
             <span aria-hidden="true">{sidebarCollapsed ? '»' : '«'}</span>
-          </button>
-          {/* Only shown on small screens, where the list would otherwise push the recipes down. */}
-          <button
-            type="button"
-            className="sidebar-toggle"
-            aria-expanded={browseOpen}
-            aria-controls="browse-nav"
-            onClick={() => setBrowseOpen((open) => !open)}
-          >
-            Browse recipes <span aria-hidden="true">{browseOpen ? '▴' : '▾'}</span>
           </button>
           <nav id="browse-nav" aria-label="Browse recipes">
             <button
@@ -735,7 +794,8 @@ function App() {
           </nav>
         </aside>
 
-        <main className="main-content">
+        <main className="main-content" ref={mainRef}>
+          {savedNotice?.url === route.url && <div className="saved-notice" role="status">✓ {savedNotice.text}</div>}
           {error && <div className="error-message" role="alert" ref={errorRef}>{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 

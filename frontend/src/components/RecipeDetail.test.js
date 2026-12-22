@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { act } from 'react';
 import axios from 'axios';
 import RecipeDetail from './RecipeDetail';
 import { mount, click, type, submit, flush, byText } from '../testUtils';
@@ -451,4 +451,43 @@ test('Add to shopping list opens the ingredient picker, then says what was added
   expect(q('.shopping-added').textContent).toContain('Added 1 item to your shopping list');
   click(byText(view.container, 'button', 'View list'));
   expect(onOpenShoppingList).toHaveBeenCalled();
+});
+
+// ---- cook mode ----
+
+const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+
+test('Start cooking opens the recipe with things to tick off; Done closes it and keeps the ticks', async () => {
+  await render();
+  const start = window.history.length;
+  click(byText(view.container, 'button', 'Start cooking'));
+  expect(window.history.length).toBe(start + 1); // so Back closes it
+  expect(q('.cook-mode').textContent).toContain('veal shanks');
+  expect(q('.cook-mode').textContent).toContain('Braise.');
+  click(q('.cook-mode input[type="checkbox"]'));
+  expect(q('.cook-mode input[type="checkbox"]').checked).toBe(true);
+  click(byText(view.container, 'button', 'Done'));
+  await settle();
+  expect(q('.cook-mode')).toBeNull();
+  click(byText(view.container, 'button', 'Start cooking'));
+  expect(q('.cook-mode input[type="checkbox"]').checked).toBe(true);
+});
+
+test('cook mode keeps the screen on while open, and says when it cannot', async () => {
+  const release = vi.fn();
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: vi.fn().mockResolvedValue({ release }) } });
+  try {
+    await render();
+    click(byText(view.container, 'button', 'Start cooking'));
+    await flush();
+    expect(q('.cook-mode-status').textContent).toContain('will stay on');
+    click(byText(view.container, 'button', 'Done'));
+    await settle();
+    expect(release).toHaveBeenCalledTimes(1);
+  } finally {
+    delete navigator.wakeLock;
+  }
+  click(byText(view.container, 'button', 'Start cooking'));
+  await flush();
+  expect(q('.cook-mode-status').textContent).toContain('may turn off');
 });

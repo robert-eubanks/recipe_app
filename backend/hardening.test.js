@@ -96,6 +96,18 @@ test('search treats % and _ as plain text', async () => {
   assert.deepStrictEqual(wildcard.map((r) => r.title), ['100% juice']);
 });
 
+test('search looks in steps, tips and category names', async () => {
+  const category = (await admin.post('/api/categories', { name: 'Zakuski' })).body.id;
+  const add = (title, extra) => alice.post('/api/recipes', body(title, extra));
+  await add('Found by step', { instructions: [{ text: 'Spatchcock the bird.' }] });
+  await add('Found by tip', { tips: 'Try gochugaru instead.' });
+  const titles = async (q) => (await alice.get('/api/search?q=' + encodeURIComponent(q))).body.map((r) => r.title);
+  assert.deepStrictEqual(await titles('spatchcock'), ['Found by step']);
+  assert.deepStrictEqual(await titles('GOCHUGARU'), ['Found by tip']);
+  await add('Found by category', { category_id: category });
+  assert.deepStrictEqual(await titles('zakuski'), ['Found by category']);
+});
+
 test('a recipe matching on several ingredients appears once', async () => {
   await alice.post('/api/recipes', body('Salty', { ingredients: [{ text: 'sea salt' }, { text: 'salt flakes' }, { text: 'salted butter' }] }));
   const results = (await alice.get('/api/search?q=salt')).body.filter((r) => r.title === 'Salty');
