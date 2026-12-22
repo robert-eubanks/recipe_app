@@ -65,7 +65,7 @@ afterEach(() => {
 test('header shows the new title and no subtitle', async () => {
   await renderApp();
   const header = view.container.querySelector('.app-header');
-  expect(header.textContent).toContain('Eat Me');
+  expect(header.textContent).toContain('Second Helpings');
   expect(header.textContent).not.toContain('Manage your recipe collection');
   expect(header.querySelector('input[type="text"]')).not.toBeNull();
 });
@@ -540,7 +540,7 @@ test('a recipe marked "We\'ve made this" counts as cooked in the lists', async (
   expect(cardTitles()).not.toContain('Fresh and new');
 });
 
-test('My menu and Shopping list are in the sidebar; the menu shows your recipes and its count', async () => {
+test('This week and Shopping list are in the sidebar; the menu shows your recipes and its count', async () => {
   const planned = recipes.map((r) => (r.id === 3 || r.id === 5 ? { ...r, on_my_menu: 1 } : r));
   axios.get.mockImplementation((url) => {
     if (url === '/api/recipes') return Promise.resolve({ data: planned });
@@ -552,15 +552,15 @@ test('My menu and Shopping list are in the sidebar; the menu shows your recipes 
   view = mount(<App />);
   await flush();
   const sidebar = view.container.querySelector('.sidebar');
-  click(byText(sidebar, 'button', 'My menu (2)'));
+  click(byText(sidebar, 'button', 'This week (2)'));
   expect(window.location.pathname).toBe('/menu');
   expect([...view.container.querySelectorAll('.my-menu-title')].map((t) => t.textContent)).toEqual(['Recipe 3', 'Recipe 5']);
 
   axios.put.mockResolvedValue({ data: { on_my_menu: false } });
-  click(view.container.querySelector('button[aria-label="Take Recipe 3 off the menu"]'));
+  click(view.container.querySelector('button[aria-label="Take Recipe 3 off this week"]'));
   await flush();
   expect(axios.put).toHaveBeenCalledWith('/api/recipes/3/menu', { on_menu: false });
-  expect(byText(sidebar, 'button', 'My menu (1)')).toBeDefined();
+  expect(byText(sidebar, 'button', 'This week (1)')).toBeDefined();
 
   click(byText(sidebar, 'button', 'Shopping list'));
   await flush();
@@ -663,7 +663,7 @@ test('Menus in the sidebar lists named menus, and a menu opens at its own addres
   window.history.replaceState(null, '', '/');
   view = mount(<App />);
   await flush();
-  click(byText(view.container.querySelector('.sidebar'), 'button', 'Menus'));
+  click(byText(view.container.querySelector('.sidebar'), 'button', 'Saved menus'));
   await flush();
   expect(window.location.pathname).toBe('/menus');
   click([...view.container.querySelectorAll('.menus-entry')].find((e) => e.textContent.startsWith('Party')));
@@ -700,4 +700,45 @@ test('the sidebar can be hidden and shown again, and remembers which', async () 
   click(button());
   expect(sidebar().classList.contains('sidebar-collapsed')).toBe(false);
   expect(localStorage.getItem('sidebar-collapsed')).toBe('0');
+});
+
+// ---- tab titles and the keyboard ----
+
+test('the browser tab is named after the screen', async () => {
+  await renderApp();
+  expect(document.title).toBe('Second Helpings');
+  await goTo('/recipe/1');
+  expect(document.title).toBe('Recipe 1 – Second Helpings');
+  await goTo('/category/2');
+  expect(document.title).toBe('Dessert – Second Helpings');
+  const get = axios.get.getMockImplementation();
+  axios.get.mockImplementation((url) => (url === '/api/search' ? Promise.resolve({ data: [] }) : get(url)));
+  await goTo('/search?q=soup');
+  expect(document.title).toBe('Search: soup – Second Helpings');
+  await goTo('/');
+  expect(document.title).toBe('Second Helpings');
+});
+
+test('opening a recipe moves the focus to it, and going back returns it to that card', async () => {
+  window.history.replaceState(null, '', '/all');
+  await renderApp();
+  const card = view.container.querySelectorAll('.recipe-card')[3];
+  const id = card.dataset.recipeId;
+  card.focus();
+  click(card);
+  expect(document.activeElement).toBe(view.container.querySelector('.main-content'));
+  const back = byText(view.container, 'button', '← Back to list');
+  back.focus();
+  click(back);
+  expect(document.activeElement.dataset.recipeId).toBe(id);
+});
+
+test('Escape closes the account menu and returns to its button', async () => {
+  await renderApp();
+  const button = view.container.querySelector('.user-button');
+  click(button);
+  expect(view.container.querySelector('.header-menu-popup')).not.toBeNull();
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(view.container.querySelector('.header-menu-popup')).toBeNull();
+  expect(document.activeElement).toBe(button);
 });

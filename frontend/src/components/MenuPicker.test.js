@@ -36,7 +36,7 @@ test('starts a new menu with the recipe on it', async () => {
   axios.put.mockResolvedValue({ data: { menu: menu(8, 'Brunch', true, { recipe_count: 1 }), on_menu: true } });
   view = mount(<MenuPicker recipe={recipe} onClose={() => {}} />);
   await flush();
-  expect(view.container.textContent).toContain('You have no named menus yet');
+  expect(view.container.textContent).toContain('You have no saved menus yet');
   type(view.container.querySelector('input[aria-label="New menu name"]'), 'Brunch');
   submit(view.container.querySelector('.menu-picker-new'));
   await flush();

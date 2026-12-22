@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import AddToShoppingList from './AddToShoppingList';
 import { describeError } from '../utils/errors';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 // One named menu. Its owner can rename it, share it with the family or stop,
 // take recipes off, and delete it. Anyone who can see it can open its recipes
@@ -14,6 +15,7 @@ function NamedMenu({ menuId, allRecipes, onSelectRecipe, onOpenShoppingList, onD
   const [renaming, setRenaming] = useState(null); // the name being typed, or null
   const [picking, setPicking] = useState(false);
   const [added, setAdded] = useState(null);
+  usePageTitle(data?.menu.name);
 
   useEffect(() => {
     let live = true;
@@ -141,7 +143,7 @@ function NamedMenu({ menuId, allRecipes, onSelectRecipe, onOpenShoppingList, onD
 
       {recipes.length === 0 ? (
         <p className="recipe-grid-empty">
-          {menu.is_mine ? 'Nothing on this menu yet. Open a recipe and choose "Menus…" to add it here.' : 'Nothing on this menu yet.'}
+          {menu.is_mine ? 'Nothing on this menu yet. Open a recipe and choose "Add to saved menu…" to add it here.' : 'Nothing on this menu yet.'}
         </p>
       ) : (
         <ul className="my-menu-list">

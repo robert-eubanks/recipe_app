@@ -37,8 +37,9 @@ function createShoppingRouter({ db }) {
     res.json({ items: await listItems(req.user.id) });
   }));
 
-  // Adds one or many lines: { items: [{ text, recipe_id? }] }. Lines from a
-  // recipe carry its title (looked up here, not trusted from the browser).
+  // Adds one or many lines: { items: [{ text, recipe_id?, checked? }] }. Lines
+  // from a recipe carry its title (looked up here, not trusted from the
+  // browser). `checked` lets Undo put a ticked-off line back as it was.
   router.post('/shopping/items', asyncHandler(async (req, res) => {
     const input = req.body?.items;
     if (!Array.isArray(input) || input.length === 0) throw new HttpError(400, 'Send at least one item');
@@ -48,6 +49,8 @@ function createShoppingRouter({ db }) {
     const rows = [];
     for (const item of input) {
       const text = cleanText(item?.text);
+      const checked = item.checked ?? false;
+      if (typeof checked !== 'boolean') throw new HttpError(400, 'checked must be true or false');
       let recipeId = item?.recipe_id ?? null;
       if (recipeId !== null) {
         recipeId = Number(recipeId);
@@ -57,7 +60,7 @@ function createShoppingRouter({ db }) {
           titles.set(recipeId, recipe.title);
         }
       }
-      rows.push([req.user.id, text, recipeId, recipeId === null ? null : titles.get(recipeId)]);
+      rows.push([req.user.id, text, recipeId, recipeId === null ? null : titles.get(recipeId), checked ? 1 : 0]);
     }
 
     const { n } = await db.get('SELECT COUNT(*) AS n FROM shopping_items WHERE user_id = ?', [req.user.id]);
@@ -65,7 +68,7 @@ function createShoppingRouter({ db }) {
 
     await db.transaction(async (tx) => {
       for (const row of rows) {
-        await tx.run('INSERT INTO shopping_items (user_id, text, recipe_id, recipe_title) VALUES (?, ?, ?, ?)', row);
+        await tx.run('INSERT INTO shopping_items (user_id, text, recipe_id, recipe_title, checked) VALUES (?, ?, ?, ?, ?)', row);
       }
     });
     res.status(201).json({ items: await listItems(req.user.id) });

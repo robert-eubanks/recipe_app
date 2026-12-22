@@ -133,3 +133,10 @@ test('shopping and menu need a signed-in person', async () => {
   assert.strictEqual((await anon.get('/api/shopping')).status, 401);
   assert.strictEqual((await anon.get('/api/menu')).status, 401);
 });
+
+test('Undo can put a ticked-off item back as it was', async () => {
+  const { status, body } = await bob.post('/api/shopping/items', { items: [{ text: 'put back', checked: true }] });
+  assert.strictEqual(status, 201);
+  assert.strictEqual(body.items.find((i) => i.text === 'put back').checked, true);
+  assert.strictEqual((await bob.post('/api/shopping/items', { items: [{ text: 'x', checked: 'yes' }] })).status, 400);
+});

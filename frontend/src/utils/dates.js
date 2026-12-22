@@ -28,3 +28,9 @@ export function describeDay(value) {
   if (value === daysAgoLocal(1)) return 'yesterday';
   return formatDay(value);
 }
+
+// The day of a server timestamp. SQLite writes them in UTC, as
+// "2026-10-27 02:00:00", which can already be tomorrow in the evening here.
+export function formatTimestampDay(value) {
+  return new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}

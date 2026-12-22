@@ -6,7 +6,7 @@ const nodemailer = require('nodemailer');
 // every flow can be tested locally. MAIL_OUTBOX_FILE appends each email as a
 // JSON line (used by the automated tests).
 function createMailer(env = process.env) {
-  const from = env.MAIL_FROM || 'Recipe App <no-reply@localhost>';
+  const from = env.MAIL_FROM || 'Second Helpings <no-reply@localhost>';
   const smtpConfigured = Boolean(env.SMTP_URL || env.SMTP_HOST);
 
   let transport = null;

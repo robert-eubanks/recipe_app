@@ -17,7 +17,7 @@ async function inviteFirstAdmin({ db, mailer, config }, rawEmail) {
   const url = link(config, '/accept-invite', token);
   const sent = await mailer.send({
     to: email,
-    subject: 'Set up your Recipe App administrator account',
+    subject: 'Set up your Second Helpings administrator account',
     text: `Use this link to choose your username and password. It works once and expires in 7 days:\n\n${url}\n`,
   });
   return { link: url, delivered: sent.delivered, adopted };

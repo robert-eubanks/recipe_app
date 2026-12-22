@@ -48,7 +48,7 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
 function CardShell({ recipe, onSelectRecipe, selected, onToggleSelected, children }) {
   if (!selected) {
     return (
-      <button type="button" className="recipe-card" onClick={() => onSelectRecipe(recipe)}>
+      <button type="button" className="recipe-card" data-recipe-id={recipe.id} onClick={() => onSelectRecipe(recipe)}>
         {children}
       </button>
     );

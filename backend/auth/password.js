@@ -50,7 +50,7 @@ const COMMON = new Set([
   'abc1234567', 'abcdefghij', 'abcd123456', 'monkey1234', 'dragon1234', 'football123', 'baseball123',
   'superman123', 'trustno1234', 'sunshine123', 'princess123', 'letmein12345', 'password!23', 'password1!',
   'p@ssword123', 'p@ssw0rd123', 'welcome12345', 'master12345', 'shadow12345', 'michael1234', 'jennifer123',
-  'recipe1234', 'recipes1234', 'cooking1234', 'family1234', 'familyrecipes', 'myrecipes123', 'eatmeeatme',
+  'recipe1234', 'recipes1234', 'cooking1234', 'family1234', 'familyrecipes', 'myrecipes123', 'eatmeeatme', 'secondhelpings',
   'eatme12345', 'asdfghjkl1', 'asdfghjkl12', 'zxcvbnm123', '1q2w3e4r5t', '1qaz2wsx3e', 'qazwsxedc1',
   '0123456789', '9876543210', '1111111111', '0000000000', 'aaaaaaaaaa', 'passwordpassword',
 ]);

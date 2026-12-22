@@ -44,6 +44,7 @@
 
 .main-content {
   flex: 1;
+  outline: none; /* focused by the app, not by the person, when screens change */
   padding: 24px;
   overflow-y: auto;
 }
@@ -163,7 +164,7 @@
   background: none;
   font-family: inherit;
   font-size: 13px;
-  color: #777;
+  color: #666;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -181,7 +182,7 @@
 .paste-hint {
   margin: 6px 0 0 0;
   font-size: 12px;
-  color: #999;
+  color: #666;
   line-height: 1.4;
 }
 
@@ -232,13 +233,13 @@
 .section-block { border: 1px solid #e6dcd8; border-left: 3px solid #9c4a3c; border-radius: 6px; padding: 12px 14px; margin-bottom: 16px; background: #fffdfc; }
 .section-block-header { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .section-name-input { flex: 1; font-size: 16px; font-weight: 600; }
-.section-list-empty { font-size: 13px; color: #999; margin: 4px 0 12px; }
+.section-list-empty { font-size: 13px; color: #666; margin: 4px 0 12px; }
 .form-section > .btn { width: auto; }
 
 .list-row { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
 .list-row .btn-small { margin-right: 0; min-width: 30px; padding: 6px 8px; }
 .list-row .btn-small:disabled { opacity: 0.35; cursor: default; }
-.list-row-number { min-width: 22px; padding-top: 9px; color: #888; font-size: 13px; text-align: right; }
+.list-row-number { min-width: 22px; padding-top: 9px; color: #666; font-size: 13px; text-align: right; }
 .form-photo-preview { max-width: 200px; display: block; margin-bottom: 8px; border-radius: 4px; }
 
 .paste-actions {
@@ -341,7 +342,7 @@
 }
 
 .recipe-meta-label {
-  color: #999;
+  color: #666;
   text-transform: uppercase;
   font-size: 12px;
   font-weight: 600;
@@ -437,7 +438,7 @@
 .cook-history-item { padding: 10px 0; border-bottom: 1px solid #e5e5e5; }
 .cook-history-head { display: flex; align-items: baseline; gap: 4px; }
 .cook-history-by { color: #666; }
-.cook-history-delete { margin-left: auto; background: none; border: none; color: #999; cursor: pointer; }
+.cook-history-delete { margin-left: auto; background: none; border: none; color: #666; cursor: pointer; }
 .cook-history-delete:hover { color: #c0392b; }
 .cook-history-review { margin: 6px 0 0; white-space: pre-wrap; }
 .cook-history-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
@@ -488,7 +489,7 @@
 .header-menu-popup button:hover { background: #f5f5f5; }
 
 /* Sidebar navigation */
-.sidebar-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #999; margin: 20px 0 6px; }
+.sidebar-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #666; margin: 20px 0 6px; }
 .sidebar-link { display: block; width: 100%; text-align: left; background: none; border: none; border-left: 3px solid transparent; padding: 8px 10px; font-size: 14px; color: #333; cursor: pointer; border-radius: 4px; }
 .sidebar-link:hover { background: #f5f5f5; }
 .sidebar-link.active { background: #f7f0ee; border-left-color: #9c4a3c; font-weight: 600; }
@@ -501,10 +502,10 @@
 .recipe-card:hover { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
 .recipe-card-image { aspect-ratio: 4 / 3; background: #f0ebe3; display: flex; align-items: center; justify-content: center; }
 .recipe-card-image img { width: 100%; height: 100%; object-fit: cover; }
-.recipe-card-placeholder { color: #9a8f7e; font-size: 20px; font-family: Georgia, 'Times New Roman', serif; }
+.recipe-card-placeholder { color: #6b6152; font-size: 20px; font-family: Georgia, 'Times New Roman', serif; }
 .recipe-card-title { font-weight: 600; color: #333; padding: 10px 12px 0; }
-.recipe-card-category { font-size: 12px; color: #999; padding: 2px 12px 0; }
-.recipe-grid-empty { padding: 16px; color: #999; font-size: 14px; }
+.recipe-card-category { font-size: 12px; color: #666; padding: 2px 12px 0; }
+.recipe-grid-empty { padding: 16px; color: #666; font-size: 14px; }
 
 /* Login screen */
 .login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: #f5f5f5; }
@@ -531,7 +532,7 @@
 .login-card .auth-title { margin: 0 0 4px; font-size: 18px; font-weight: 600; text-align: center; color: #333; }
 .auth-form { display: flex; flex-direction: column; gap: 10px; }
 .auth-field { display: flex; flex-direction: column; gap: 4px; }
-.auth-hint { margin: 0; font-size: 12.5px; color: #777; line-height: 1.4; }
+.auth-hint { margin: 0; font-size: 12.5px; color: #666; line-height: 1.4; }
 .auth-notice { margin: 0; padding: 8px 10px; background: #eef7ee; border: 1px solid #b9dcb9; border-radius: 4px; font-size: 14px; color: #245a24; }
 .password-input-row { display: flex; gap: 6px; }
 .password-input-row input { flex: 1; min-width: 0; }
@@ -560,9 +561,9 @@
 .admin-link-row input { flex: 1; min-width: 0; padding: 8px; border: 1px solid #b9dcb9; border-radius: 4px; font-size: 13px; background: white; }
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.admin-table th { text-align: left; padding: 8px; border-bottom: 2px solid #ddd; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #777; }
+.admin-table th { text-align: left; padding: 8px; border-bottom: 2px solid #ddd; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #666; }
 .admin-table td { padding: 10px 8px; border-bottom: 1px solid #eee; vertical-align: middle; }
-.admin-you { color: #888; font-size: 12px; }
+.admin-you { color: #666; font-size: 12px; }
 .admin-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .admin-actions button { padding: 5px 10px; font-size: 12.5px; background: white; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; }
 .admin-actions button:hover:not(:disabled) { background: #f5f5f5; }
@@ -571,23 +572,23 @@
 .badge-admin { background: #f3e2de; color: #8a3d2f; }
 .badge-active { background: #e1f1e1; color: #2a6a2a; }
 .badge-invited { background: #fff1d6; color: #8a6200; }
-.badge-disabled { background: #eee; color: #888; }
+.badge-disabled { background: #eee; color: #666; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 700px) {
   .admin-table thead { display: none; }
   .admin-table tr { display: block; padding: 8px 0; border-bottom: 1px solid #ddd; }
   .admin-table td { display: flex; justify-content: space-between; gap: 12px; border: none; padding: 3px 8px; }
-  .admin-table td[data-label]::before { content: attr(data-label); color: #888; font-size: 12px; }
+  .admin-table td[data-label]::before { content: attr(data-label); color: #666; font-size: 12px; }
   .admin-actions { justify-content: flex-start; padding-top: 6px; }
 }
 
 /* Ratings */
 .rating-summary { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rating-number { font-size: 14px; color: #444; }
-.rating-hint { font-size: 12.5px; color: #888; }
+.rating-hint { font-size: 12.5px; color: #666; }
 .recipe-card-rating { margin-top: 2px; font-size: 13px; color: #444; }
-.recipe-card-rating-count { color: #888; }
-.recipe-card-cooked { font-size: 12px; color: #6b7a5e; padding: 2px 12px 0; }
+.recipe-card-rating-count { color: #666; }
+.recipe-card-cooked { font-size: 12px; color: #55634a; padding: 2px 12px 0; }
 
 /* My cooking */
 .my-cooking-totals { color: #555; margin: 0 0 16px; }
@@ -598,7 +599,7 @@
 .my-cooking-list li { margin: 4px 0; }
 .my-cooking-recipe { background: none; border: none; padding: 0; font: inherit; color: #8a4b5c; cursor: pointer; text-align: left; }
 .my-cooking-recipe:hover { text-decoration: underline; }
-.my-cooking-meta { display: block; font-size: 13px; color: #777; }
+.my-cooking-meta { display: block; font-size: 13px; color: #666; }
 .my-cooking-journal-heading { margin: 8px 0; }
 .my-cooking-month h4 { margin: 16px 0 6px; color: #666; font-size: 14px; text-transform: uppercase; letter-spacing: 0.03em; }
 .my-cooking-journal { list-style: none; padding: 0; margin: 0; }
@@ -609,16 +610,16 @@
   .my-cooking-panels { grid-template-columns: 1fr; }
   .my-cooking-day { display: block; min-width: 0; }
 }
-.recipe-display-added-by { color: #888; }
+.recipe-display-added-by { color: #666; }
 
 /* Comments */
 .comments { margin-top: 28px; }
-.comments-empty { color: #888; font-size: 14px; margin: 4px 0 12px; }
+.comments-empty { color: #666; font-size: 14px; margin: 4px 0 12px; }
 .comment-list { list-style: none; margin: 0 0 16px; padding: 0; }
 .comment { padding: 12px 0; border-bottom: 1px solid #eee; }
 .comment-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .comment-author { font-size: 14px; }
-.comment-date { font-size: 12.5px; color: #888; }
+.comment-date { font-size: 12.5px; color: #666; }
 .comment-actions { margin-left: auto; display: inline-flex; gap: 10px; }
 .comment-actions button { background: none; border: none; padding: 0; font-size: 13px; color: #9c4a3c; cursor: pointer; text-decoration: underline; }
 .comment-actions button:disabled { opacity: 0.5; cursor: default; }
@@ -635,13 +636,13 @@
 .index-section-heading { margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 2px solid #eee; font-family: Georgia, 'Times New Roman', serif; }
 .index-group { margin-bottom: 12px; }
 .index-group-heading { margin: 12px 0 4px; font-size: 16px; color: #9c4a3c; }
-.index-count { font-weight: 400; color: #999; font-size: 13px; }
+.index-count { font-weight: 400; color: #666; font-size: 13px; }
 .index-list { list-style: none; margin: 0; padding: 0; columns: 2 320px; column-gap: 24px; }
 .index-list li { break-inside: avoid; }
 .index-entry { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: none; border: none; padding: 4px 6px; font-size: 14px; color: #333; cursor: pointer; border-radius: 4px; }
 .index-entry:hover { background: #f5f5f5; }
 .index-entry-title { text-decoration: underline; text-decoration-color: #ddd; }
-.index-entry-category { color: #999; font-size: 12px; white-space: nowrap; align-self: center; }
+.index-entry-category { color: #666; font-size: 12px; white-space: nowrap; align-self: center; }
 
 /* Browse lists: heading with a sort control, and the "see all" link under Recently added */
 .browse-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -656,9 +657,9 @@
 .sort-control { font-size: 14px; color: #555; display: flex; align-items: center; gap: 6px; }
 .sort-control select { width: auto; padding: 6px 8px; }
 .show-all { width: auto; margin-top: 20px; }
-.sidebar-link-muted { color: #777; font-style: italic; }
+.sidebar-link-muted { color: #666; font-style: italic; }
 .sidebar-link-box { font-weight: 600; }
-.recipe-box-note { align-self: center; font-size: 14px; color: #777; font-style: italic; }
+.recipe-box-note { align-self: center; font-size: 14px; color: #666; font-style: italic; }
 .recipe-favorites { margin: 4px 0 12px; font-size: 14px; color: #8a4b5c; }
 .header-icon { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; flex: none; background: none; border: none; color: white; cursor: pointer; }
 .header-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -671,7 +672,7 @@
 .recipe-top-bar .back-link { margin-bottom: 0; }
 .recipe-nav { display: flex; align-items: center; gap: 8px; }
 .recipe-nav .btn { width: auto; padding: 4px 12px; }
-.recipe-nav-position { font-size: 13px; color: #777; }
+.recipe-nav-position { font-size: 13px; color: #666; }
 
 /* ---- Printing a recipe ----
    Only the recipe itself: no header, sidebar, buttons, notes or cook history. */
@@ -682,26 +683,38 @@
 .shopping-scale > span { margin-right: 4px; }
 .shopping-scale-option { background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 4px 10px; font-size: 14px; cursor: pointer; }
 .shopping-scale-option.active { background: #9c4a3c; border-color: #9c4a3c; color: #fff; }
+/* The general hover fade would make white on this colour too faint to read. */
+.shopping-scale-option.active:hover, .cooked-filter-option.active:hover { opacity: 1; }
 .shopping-picker-all { font-size: 14px; }
 .shopping-picker-recipe h4 { margin: 12px 0 4px; }
 .shopping-picker ul { list-style: none; margin: 0; padding: 0; }
 .shopping-picker li { padding: 3px 0; }
 .shopping-picker label { cursor: pointer; }
-.shopping-picker-section { font-weight: 600; font-size: 13px; color: #777; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+.shopping-picker-section { font-weight: 600; font-size: 13px; color: #666; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
 .shopping-added { margin: 0 0 12px; color: #2e6b3a; font-size: 14px; }
 
 /* Shopping list page */
 .shopping-add { display: flex; gap: 8px; margin-bottom: 16px; max-width: 560px; }
-.shopping-add input { flex: 1; }
+.shopping-add input { flex: 1; min-width: 0; }
+.shopping-add .btn, .shopping-list-actions .btn, .menus-new .btn { width: auto; }
+.shopping-list-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .shopping-group h3 { font-size: 16px; margin: 18px 0 6px; }
 .shopping-items { list-style: none; margin: 0; padding: 0; }
-.shopping-item { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eee; }
+.shopping-item { display: flex; align-items: center; gap: 4px; padding: 2px 0; border-bottom: 1px solid #eee; }
 .shopping-item input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
-.shopping-item-text { flex: 1; background: none; border: none; text-align: left; font-size: 16px; padding: 4px 0; cursor: text; color: inherit; }
-.shopping-item.checked .shopping-item-text { text-decoration: line-through; color: #999; }
-.shopping-item-edit { flex: 1; font-size: 16px; padding: 4px 6px; }
-.shopping-item-remove { background: none; border: none; color: #999; cursor: pointer; font-size: 16px; padding: 4px 8px; }
+.shopping-item-label { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.shopping-item-text { display: block; font-size: 16px; }
+.shopping-item-recipes { display: block; font-size: 13px; color: #666; }
+.shopping-item.checked .shopping-item-text { text-decoration: line-through; color: #666; }
+.shopping-item-edit { flex: 1; min-width: 0; font-size: 16px; padding: 8px; }
+.shopping-item-button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; flex: none; background: none; border: none; color: #666; cursor: pointer; }
+.shopping-item-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.shopping-item-button:hover { color: #121212; }
 .shopping-item-remove:hover { color: #c0392b; }
+.shopping-view { margin-bottom: 8px; }
+.undo-notice { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); padding: 4px 4px 4px 18px; background: #222; color: white; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); font-size: 15px; }
+.undo-notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-notice button { min-height: 44px; background: none; color: #ffcf9e; font-size: 15px; font-weight: 700; text-decoration: underline; }
 
 /* My menu page */
 .my-menu-list { list-style: none; margin: 0; padding: 0; }
@@ -709,11 +722,11 @@
 .my-menu-recipe { flex: 1; display: flex; align-items: center; gap: 12px; background: none; border: none; text-align: left; cursor: pointer; padding: 0; color: inherit; }
 .my-menu-recipe img, .my-menu-placeholder { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: #eee; flex: none; }
 .my-menu-title { font-weight: 600; font-size: 16px; }
-.my-menu-category { color: #777; font-size: 14px; margin-left: auto; }
+.my-menu-category { color: #666; font-size: 14px; margin-left: auto; }
 .my-menu-remove { width: auto; }
 
 @media print {
-  .shopping-add, .shopping-list-actions, .shopping-item-remove, .shopping-picker, .shopping-added { display: none !important; }
+  .shopping-add, .shopping-list-actions, .shopping-item-button, .shopping-view, .undo-notice, .shopping-picker, .shopping-added { display: none !important; }
   @page { margin: 0.6in; }
   body, .app, .app-container, .main-content { background: white !important; color: black; }
   .app-container { display: block; }
@@ -735,7 +748,7 @@
 .bulk-made-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
 .bulk-made-bar-active { background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 8px; padding: 8px 12px; position: sticky; top: 0; z-index: 2; }
 .bulk-made-count { font-weight: 600; color: #444; margin-right: auto; }
-.bulk-made-notice { color: #6b7a5e; font-size: 14px; }
+.bulk-made-notice { color: #55634a; font-size: 14px; }
 .recipe-card-selectable { position: relative; }
 .recipe-card-check { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; accent-color: #9c4a3c; z-index: 1; }
 .recipe-card-checked { outline: 3px solid #9c4a3c; outline-offset: -3px; }
@@ -747,7 +760,7 @@
 .menus-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; background: none; border: none; text-align: left; padding: 10px 0; cursor: pointer; font: inherit; color: inherit; }
 .menus-entry:hover .menus-name { text-decoration: underline; }
 .menus-name { font-weight: 600; font-size: 16px; }
-.menus-meta { color: #777; font-size: 14px; }
+.menus-meta { color: #666; font-size: 14px; }
 .menus-heading { font-size: 16px; margin: 24px 0 4px; }
 .menus-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 8px; }
 .menus-new-label { font-weight: 600; }
@@ -761,7 +774,7 @@
 .menu-picker-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .menu-picker-list { list-style: none; margin: 0 0 8px; padding: 0; }
 .menu-picker-list li { padding: 4px 0; }
-.menu-picker-meta, .menu-picker-empty { color: #777; font-size: 14px; }
+.menu-picker-meta, .menu-picker-empty { color: #666; font-size: 14px; }
 .menu-picker-new { display: flex; flex-wrap: wrap; gap: 8px; }
 .menu-picker-new input { flex: 1 1 180px; padding: 6px 8px; font: inherit; }
 .menu-picker-all { margin-top: 8px; }
@@ -792,7 +805,9 @@
   .phone-only { display: block; }
   .wide-only, .app-title-icon, .user-button-name { display: none; }
   .app-header { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; }
-  .app-header h1 { font-size: 22px; margin-right: auto; }
+  /* On the narrowest phones the name wraps onto two lines. */
+  .app-header h1 { font-size: 18px; line-height: 1.1; flex: 1 1 0; min-width: 0; }
+  .app-title { text-align: left; }
   .header-actions, .header-menu.account-menu { margin-left: 0; }
   .header-action, .user-button { min-height: 40px; }
   .search-container { display: none; order: 3; flex-basis: 100%; max-width: none; padding-bottom: 4px; }

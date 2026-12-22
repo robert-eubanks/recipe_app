@@ -24,6 +24,7 @@ import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hidd
 import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
 import { groupByLetter } from './utils/indexing';
 import { useScrollMemory } from './hooks/useScrollMemory';
+import { usePageTitle } from './hooks/usePageTitle';
 
 const RECENT_COUNT = 10;
 const SAVED_NOTICE_MS = 6000;
@@ -173,14 +174,39 @@ function App() {
     return () => clearTimeout(timer);
   }, [savedNotice]);
 
-  // Close the account menu on any click outside it
+  // Changing screens can remove the control that had the keyboard's focus,
+  // which would send Tab back to the top of the page. Then go on from the new
+  // screen, or from the card you opened when you come back to a list.
+  const lastRecipeId = useRef(null);
+  const focusedUrl = useRef(route.url);
+  useEffect(() => {
+    const moved = focusedUrl.current !== route.url;
+    focusedUrl.current = route.url;
+    const cameFrom = lastRecipeId.current;
+    lastRecipeId.current = route.name === 'recipe' ? route.recipeId : null;
+    const focused = document.activeElement;
+    if (!moved || (focused && focused !== document.body)) return;
+    const card = cameFrom && mainRef.current?.querySelector(`[data-recipe-id="${cameFrom}"]`);
+    (card || mainRef.current)?.focus({ preventScroll: true });
+  }, [route]);
+
+  // Close the account menu on Escape or any click outside it
   useEffect(() => {
     if (!accountOpen) return undefined;
     const close = (e) => {
       if (accountRef.current && !accountRef.current.contains(e.target)) setAccountOpen(false);
     };
+    const closeOnEscape = (e) => {
+      if (e.key !== 'Escape') return;
+      setAccountOpen(false);
+      accountRef.current?.querySelector('.user-button')?.focus();
+    };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
   }, [accountOpen]);
 
   const toggleSidebar = () => {
@@ -285,7 +311,7 @@ function App() {
     const ids = (list) => list.map((r) => r.id);
     if (GRID_ROUTES.includes(route.name)) return { label, ids: ids(gridRecipes) };
     if (route.name === 'index') return { label: 'the index', ids: groupByLetter(recipes.filter(matchesFilter)).flatMap((g) => ids(g.recipes)) };
-    if (route.name === 'menu') return { label: 'My menu', ids: ids(menuRecipes(recipes)) };
+    if (route.name === 'menu') return { label: 'This week', ids: ids(menuRecipes(recipes)) };
     return null;
   }
 
@@ -464,7 +490,7 @@ function App() {
       setSearchResults((prev) => (prev ? prev.map(apply) : prev));
       setError(null);
     } catch (err) {
-      setError(describeError(err, "Couldn't update your menu"));
+      setError(describeError(err, "Couldn't update this week's recipes"));
       console.error(err);
     }
   };
@@ -477,7 +503,7 @@ function App() {
       setSearchResults((prev) => (prev ? prev.map(apply) : prev));
       setError(null);
     } catch (err) {
-      setError(describeError(err, "Couldn't clear your menu"));
+      setError(describeError(err, "Couldn't clear this week's recipes"));
       console.error(err);
     }
   };
@@ -609,6 +635,22 @@ function App() {
   const menuCount = recipes.filter((r) => r.on_my_menu).length;
   const favoriteCount = recipes.filter((r) => r.i_favorited).length;
   const screen = route.name === 'people' && !isAdmin ? 'home' : route.name;
+  const pageTitle = {
+    home: '',
+    recipe: selectedRecipe ? selectedRecipe.title : 'Recipe',
+    search: `Search: ${route.q}`,
+    add: 'Add a recipe',
+    import: 'Import a recipe',
+    password: 'Change password',
+    people: 'Manage people',
+    cooking: 'My cooking',
+    menu: 'This week',
+    menus: 'Saved menus',
+    'named-menu': 'Saved menu',
+    shopping: 'Shopping list',
+    index: 'Index',
+  }[screen] ?? label;
+  usePageTitle(pageTitle);
 
   return (
     <div className="app">
@@ -626,7 +668,7 @@ function App() {
         </button>
         <h1>
           <button type="button" className="app-title" onClick={() => go(paths.home())}>
-            <span className="app-title-icon">🍳 </span>Eat Me
+            <span className="app-title-icon">🍳 </span>Second Helpings
           </button>
         </h1>
 
@@ -727,7 +769,7 @@ function App() {
               className={`sidebar-link ${route.name === 'menu' ? 'active' : ''}`}
               onClick={() => go(paths.menu())}
             >
-              My menu{menuCount > 0 && ` (${menuCount})`}
+              This week{menuCount > 0 && ` (${menuCount})`}
             </button>
 
             <button
@@ -735,7 +777,7 @@ function App() {
               className={`sidebar-link ${route.name === 'menus' || route.name === 'named-menu' ? 'active' : ''}`}
               onClick={() => go(paths.menus())}
             >
-              Menus
+              Saved menus
             </button>
 
             <button
@@ -794,7 +836,7 @@ function App() {
           </nav>
         </aside>
 
-        <main className="main-content" ref={mainRef}>
+        <main className="main-content" ref={mainRef} tabIndex={-1} aria-label={pageTitle || label}>
           {savedNotice?.url === route.url && <div className="saved-notice" role="status">✓ {savedNotice.text}</div>}
           {error && <div className="error-message" role="alert" ref={errorRef}>{error}</div>}
           {loading && <div className="loading">Loading...</div>}
