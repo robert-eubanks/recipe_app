@@ -7,6 +7,7 @@ import CookHistory from './CookHistory';
 import AddToShoppingList from './AddToShoppingList';
 import MenuPicker from './MenuPicker';
 import Comments from './Comments';
+import CookMode from './CookMode';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useLeaveGuard, LEAVE_MESSAGE } from '../utils/router';
 import { describeError } from '../utils/errors';
@@ -21,6 +22,9 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   const [shopping, setShopping] = useState(false); // the ingredient picker is open
   const [shoppingAdded, setShoppingAdded] = useState(null);
   const [pickingMenus, setPickingMenus] = useState(false); // the named-menu picker is open
+  const [moreOpen, setMoreOpen] = useState(false); // the less used buttons, on small screens
+  const [cooking, setCooking] = useState(false); // cook mode is open
+  const [cookingDone, setCookingDone] = useState(() => new Set()); // what's ticked off in it
   const form = useRecipeFormState(recipe);
   const { isDirty, reset, cleanFormData } = form;
 
@@ -78,6 +82,31 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
     // onCookCountChange is left out on purpose: a new function each render must not refetch.
   }, [recipe.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadCookSummary(); }, [loadCookSummary, historyRefresh]);
+
+  // Cook mode adds a step to the browser's history, so a phone's Back button
+  // closes it instead of leaving the recipe. Its own Done button goes back too.
+  const startCooking = () => {
+    window.history.pushState(null, '');
+    setCooking(true);
+  };
+  const closing = useRef(false);
+  const stopCooking = () => {
+    if (closing.current) return; // a double tap must not go back twice
+    closing.current = true;
+    window.history.back();
+  };
+  useEffect(() => {
+    if (!cooking) return undefined;
+    closing.current = false;
+    const close = () => setCooking(false);
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [cooking]);
+  const toggleCookingDone = (key) => setCookingDone((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
 
   // Prints just the recipe (see the print styles in App.css). The page title is
   // what browsers suggest as the file name for "Save as PDF".
@@ -148,12 +177,14 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
   return (
     <div className="recipe-detail-wrapper">
       {/* At the top, where they're found without scrolling past comments and history. */}
-      <div className="recipe-actions">
+      {/* On small screens, those marked recipe-action-more wait behind the More button. */}
+      <div className={`recipe-actions ${moreOpen ? 'more-open' : ''}`}>
+        <button type="button" className="btn btn-secondary" onClick={startCooking}>Start cooking</button>
         <CookedToday recipeId={recipe.id} summary={cookSummary} onChanged={handleCookLogged} resetKey={barResetKey} />
         {showMadeBefore && (
           <button
             type="button"
-            className={`btn ${cookSummary.i_made_before ? 'btn-primary' : 'btn-secondary'}`}
+            className={`recipe-action-more btn ${cookSummary.i_made_before ? 'btn-primary' : 'btn-secondary'}`}
             aria-pressed={!!cookSummary.i_made_before}
             title="You've cooked this before, but not on a date you want to log"
             onClick={toggleMadeBefore}
@@ -164,31 +195,34 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
         )}
         {onToggleBox && (
           recipe.in_my_box ? (
-            <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
+            <button type="button" className="btn btn-secondary recipe-action-more" onClick={() => onToggleBox(recipe.id, false)}>Remove from my recipe box</button>
           ) : (
-            <button type="button" className="btn btn-secondary" onClick={() => onToggleBox(recipe.id, true)}>Add to my recipe box</button>
+            <button type="button" className="btn btn-secondary recipe-action-more" onClick={() => onToggleBox(recipe.id, true)}>Add to my recipe box</button>
           )
         )}
         {onToggleFavorite && (
-          <button type="button" className={`btn ${recipe.i_favorited ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.i_favorited} onClick={() => onToggleFavorite(recipe.id, !recipe.i_favorited)}>
+          <button type="button" className={`recipe-action-main btn ${recipe.i_favorited ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.i_favorited} onClick={() => onToggleFavorite(recipe.id, !recipe.i_favorited)}>
             {recipe.i_favorited ? '♥ Favorited' : '♡ Favorite'}
           </button>
         )}
         {onToggleMenu && (
-          <button type="button" className={`btn ${recipe.on_my_menu ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.on_my_menu} onClick={() => onToggleMenu(recipe.id, !recipe.on_my_menu)}>
+          <button type="button" className={`recipe-action-more btn ${recipe.on_my_menu ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={!!recipe.on_my_menu} onClick={() => onToggleMenu(recipe.id, !recipe.on_my_menu)}>
             {recipe.on_my_menu ? '✓ On my menu' : 'Add to menu'}
           </button>
         )}
-        <button type="button" className="btn btn-secondary" aria-expanded={pickingMenus} onClick={() => setPickingMenus((open) => !open)}>
+        <button type="button" className="btn btn-secondary recipe-action-more" aria-expanded={pickingMenus} onClick={() => setPickingMenus((open) => !open)}>
           Menus…
         </button>
-        <button type="button" className="btn btn-secondary" onClick={() => { setShoppingAdded(null); setShopping(true); }} disabled={shopping}>
+        <button type="button" className="btn btn-secondary recipe-action-main" onClick={() => { setShoppingAdded(null); setShopping(true); }} disabled={shopping}>
           Add to shopping list
         </button>
-        <button type="button" className="btn btn-secondary" onClick={handlePrint}>Print</button>
+        <button type="button" className="btn btn-secondary recipe-more-toggle" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+          {moreOpen ? 'Less' : 'More'}
+        </button>
+        <button type="button" className="btn btn-secondary recipe-action-more" onClick={handlePrint}>Print</button>
         {/* Only the person who added a recipe (or an admin) can change or delete it. */}
-        {recipe.can_edit && <button type="button" className="btn btn-secondary" onClick={startEditing}>Edit</button>}
-        {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete" onClick={() => onDelete(recipe.id)}>Delete</button>}
+        {recipe.can_edit && <button type="button" className="btn btn-secondary recipe-action-more" onClick={startEditing}>Edit</button>}
+        {recipe.can_edit && <button type="button" className="btn btn-danger recipe-actions-delete recipe-action-more" onClick={() => onDelete(recipe.id)}>Delete</button>}
       </div>
       {madeError && <div className="error-message" role="alert">{madeError}</div>}
       {shoppingAdded !== null && (
@@ -197,6 +231,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
           {onOpenShoppingList && <>{' '}<button type="button" className="link-button" onClick={onOpenShoppingList}>View list</button></>}
         </p>
       )}
+      {cooking && <CookMode recipe={recipe} done={cookingDone} onToggle={toggleCookingDone} onClose={stopCooking} />}
       {pickingMenus && (
         <MenuPicker recipe={recipe} onClose={() => setPickingMenus(false)} onOpenMenus={onOpenMenus} />
       )}

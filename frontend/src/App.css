@@ -403,8 +403,6 @@
     flex-direction: column;
   }
 
-  .app-header { flex-wrap: wrap; }
-  .search-container { order: 3; flex-basis: 100%; max-width: none; }
 
   .sidebar {
     width: 100%;
@@ -413,14 +411,12 @@
     padding: 8px 16px;
     max-height: 60%;
   }
-  .sidebar .sidebar-toggle { display: flex; }
-  .sidebar:not(.sidebar-open) nav { display: none; }
-  /* Small screens fold the sidebar with "Browse recipes" instead. */
+  .sidebar:not(.sidebar-open) { display: none; }
+  /* Small screens fold the sidebar with the header's menu button instead. */
   .sidebar-collapse { display: none; }
   .sidebar.sidebar-collapsed { width: 100%; padding: 8px 16px; overflow-y: auto; }
   .sidebar.sidebar-collapsed.sidebar-open nav { display: block; }
   .main-content { padding: 16px; }
-  .header-actions { order: 2; }
 
   .form-row {
     grid-template-columns: 1fr;
@@ -664,7 +660,11 @@
 .sidebar-link-box { font-weight: 600; }
 .recipe-box-note { align-self: center; font-size: 14px; color: #777; font-style: italic; }
 .recipe-favorites { margin: 4px 0 12px; font-size: 14px; color: #8a4b5c; }
-.sidebar-toggle { display: none; width: 100%; justify-content: space-between; align-items: center; background: none; border: none; padding: 8px 0; font-size: 15px; font-weight: 600; color: #333; cursor: pointer; }
+.header-icon { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; flex: none; background: none; border: none; color: white; cursor: pointer; }
+.header-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.header-icon:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.header-icon[aria-expanded="true"] { background: #2a2a2a; }
+.recipe-more-toggle, .phone-only { display: none; }
 
 /* Back link and Previous / Next on a recipe page */
 .recipe-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
@@ -767,3 +767,49 @@
 .menu-picker-all { margin-top: 8px; }
 @media print { .menu-picker, .menus-new { display: none; } }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+/* Cook mode */
+.cook-mode { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0 24px 48px; border: none; background: white; color: #121212; overflow-y: auto; }
+.cook-mode-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; background: white; border-bottom: 3px solid #121212; }
+.cook-mode-bar h2 { font-family: Georgia, 'Times New Roman', serif; font-size: 26px; line-height: 1.2; }
+.cook-mode-bar .btn { width: auto; min-height: 44px; padding: 10px 20px; font-size: 16px; flex: none; }
+.cook-mode-status { margin: 8px 0 16px; font-size: 14px; color: #595959; }
+.cook-mode-columns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 40px; max-width: 1200px; }
+.cook-mode h3 { font-size: 20px; margin: 0 0 8px; }
+.cook-mode h4 { font-size: 17px; color: #9c4a3c; margin: 16px 0 4px; }
+.cook-mode ul { list-style: none; margin: 0 0 24px; padding: 0; }
+.cook-mode-yield { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+.cook-mode-row { display: flex; align-items: flex-start; gap: 14px; min-height: 48px; padding: 10px 0; border-bottom: 1px solid #eee; font-size: 20px; line-height: 1.5; cursor: pointer; }
+.cook-mode-row input { width: 24px; height: 24px; margin-top: 3px; flex: none; }
+.cook-mode-row.done { color: #6b6b6b; text-decoration: line-through; }
+.cook-mode-step { display: block; font-size: 16px; }
+.cook-mode-tips { font-size: 18px; line-height: 1.5; white-space: pre-line; }
+
+/* Small screens: one compact header row, the main recipe buttons first, and
+   room to type a step. Last in the file, so it wins over the rules above. */
+@media (max-width: 768px) {
+  .header-icon { display: inline-flex; }
+  .phone-only { display: block; }
+  .wide-only, .app-title-icon, .user-button-name { display: none; }
+  .app-header { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; }
+  .app-header h1 { font-size: 22px; margin-right: auto; }
+  .header-actions, .header-menu.account-menu { margin-left: 0; }
+  .header-action, .user-button { min-height: 40px; }
+  .search-container { display: none; order: 3; flex-basis: 100%; max-width: none; padding-bottom: 4px; }
+  .search-container.search-open { display: flex; }
+  .search-input { min-width: 0; font-size: 16px; } /* under 16px, iPhones zoom in on focus */
+
+  .recipe-detail-wrapper { padding: 16px; }
+  .recipe-actions .btn { padding: 10px 12px; }
+  .recipe-more-toggle { display: block; }
+  .recipe-action-main { order: 1; }
+  .recipe-action-more { order: 2; }
+  .recipe-actions:not(.more-open) .recipe-action-more { display: none; }
+
+  .list-row-multiline { flex-wrap: wrap; justify-content: flex-end; margin-bottom: 16px; }
+  .list-row-multiline textarea { flex: 1 1 calc(100% - 28px) !important; min-height: 96px !important; font-size: 16px; }
+  .list-row-multiline .btn-small { min-width: 44px; min-height: 40px; }
+
+  .cook-mode { padding: 0 16px 48px; }
+  .cook-mode-columns { grid-template-columns: 1fr; gap: 8px; }
+}

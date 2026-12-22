@@ -4,7 +4,7 @@ import './DefaultRecipeLayout.css';
 
 // Groups a flat [{id, text, section}] array into consecutive runs sharing
 // the same section label, mirroring how the editor groups the same data.
-function groupBySections(items) {
+export function groupBySections(items) {
   const groups = [];
   for (const item of items) {
     const last = groups[groups.length - 1];

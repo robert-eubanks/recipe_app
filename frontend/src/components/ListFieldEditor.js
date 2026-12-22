@@ -100,7 +100,7 @@ function ListFieldEditor({
     const next = visibleEntries[position + 1];
     const many = visibleEntries.length > 1;
     return (
-      <div key={index} className="list-row">
+      <div key={index} className={`list-row ${multiline ? 'list-row-multiline' : ''}`}>
         {multiline && <span className="list-row-number" aria-hidden="true">{position + 1}.</span>}
         {renderItemInput(item, index, position)}
         {many && onMoveArrayItem && (

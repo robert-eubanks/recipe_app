@@ -90,11 +90,14 @@ function createRecipesRouter({ db, uploadsDir }) {
       WHERE (r.title LIKE ? ESCAPE '\\'
         OR r.author LIKE ? ESCAPE '\\'
         OR r.description LIKE ? ESCAPE '\\'
+        OR r.tips LIKE ? ESCAPE '\\'
+        OR c.name LIKE ? ESCAPE '\\'
         OR r.id IN (SELECT recipe_id FROM ingredients WHERE text LIKE ? ESCAPE '\\')
+        OR r.id IN (SELECT recipe_id FROM instructions WHERE text LIKE ? ESCAPE '\\')
         OR r.id IN (SELECT recipe_id FROM comments WHERE body LIKE ? ESCAPE '\\')
         OR r.id IN (SELECT rt.recipe_id FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE t.name LIKE ? ESCAPE '\\'))
     `;
-    const params = [pattern, pattern, pattern, pattern, pattern, pattern];
+    const params = Array(9).fill(pattern);
     if (categoryId) {
       sql += ' AND r.category_id = ?';
       params.push(categoryId);
