@@ -308,7 +308,66 @@ test('after a successful add, moving on does not ask', async () => {
   submit(view.container.querySelector('form.recipe-detail'));
   await flush();
   expect(window.confirm).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/recipe/99');
+});
+
+// Serves `recipes` until `saved` is set, then whatever that returns.
+async function renderWithSave(path, saved) {
+  let list = [...recipes];
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return list instanceof Error ? Promise.reject(list) : Promise.resolve({ data: list });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url.endsWith('/comments')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  const save = () => { list = saved; return Promise.resolve({ data: { id: 99 } }); };
+  axios.post.mockImplementation(save);
+  axios.put.mockImplementation(save);
+  window.history.replaceState(null, '', path);
+  view = mount(<App />);
+  await flush();
+}
+const savedNotice = () => view.container.querySelector('.saved-notice');
+
+test('a new recipe opens after saving and says so, even though the lists hide uncooked recipes', async () => {
+  localStorage.clear(); // the default "Cooked" filter
+  await renderWithSave('/add', [...recipes, { ...recipes[0], id: 99, title: 'New dish' }]);
+  type(view.container.querySelector('input[name="title"]'), 'New dish');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(window.location.pathname).toBe('/recipe/99');
+  expect(view.container.querySelector('.recipe-detail-wrapper').textContent).toContain('New dish');
+  expect(savedNotice().textContent).toContain('Recipe added');
+  click(byText(view.container, 'button', '← Back to list'));
+  expect(savedNotice()).toBeNull();
+});
+
+test('if the recipes cannot be reloaded after adding, it shows that error, not "could not be found"', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await renderWithSave('/add', new Error('offline'));
+  type(view.container.querySelector('input[name="title"]'), 'New dish');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
   expect(window.location.pathname).toBe('/');
+  expect(view.container.querySelector('.error-message')).not.toBeNull();
+  expect(savedNotice()).toBeNull();
+});
+
+test('saving an edit stays on the recipe and says so', async () => {
+  const editable = { ...recipes[0], id: 98, title: 'Before', can_edit: true, rating_count: 0 };
+  recipes.push(editable);
+  try {
+    await renderWithSave('/recipe/98', [{ ...editable, title: 'After' }]);
+  } finally {
+    recipes.pop();
+  }
+  click(byText(view.container, 'button', 'Edit'));
+  type(view.container.querySelector('input[name="title"]'), 'After');
+  submit(view.container.querySelector('form.recipe-detail'));
+  await flush();
+  expect(view.container.querySelector('form.recipe-detail')).toBeNull();
+  expect(view.container.querySelector('.recipe-detail-wrapper').textContent).toContain('After');
+  expect(savedNotice().textContent).toContain('Changes saved');
 });
 
 test('a failed edit stays open and shows the error', async () => {

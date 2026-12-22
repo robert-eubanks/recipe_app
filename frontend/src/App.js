@@ -25,6 +25,7 @@ import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/
 import { groupByLetter } from './utils/indexing';
 
 const RECENT_COUNT = 10;
+const SAVED_NOTICE_MS = 6000;
 const NEW_WINDOW_MONTHS = 2;
 
 // created_at is a UTC "YYYY-MM-DD HH:MM:SS" string from SQLite
@@ -114,6 +115,7 @@ function App() {
   const [navList, setNavList] = useState(readNavList);
   const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while marking several as made
   const [bulkNotice, setBulkNotice] = useState(null);
+  const [savedNotice, setSavedNotice] = useState(null); // { url, text }: shown only on the recipe just saved
   const accountRef = useRef(null);
 
   // The screen is decided by the address (see utils/router.js). The recipe on
@@ -144,6 +146,13 @@ function App() {
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [error]);
+
+  // The "saved" message goes away by itself.
+  useEffect(() => {
+    if (!savedNotice) return undefined;
+    const timer = setTimeout(() => setSavedNotice(null), SAVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [savedNotice]);
 
   // Close the account menu on any click outside it
   useEffect(() => {
@@ -179,9 +188,11 @@ function App() {
       const response = await axios.get('/api/recipes');
       setRecipes(response.data);
       setError(null);
+      return true;
     } catch (err) {
       setError(describeError(err, "Couldn't load recipes"));
       console.error(err);
+      return false;
     } finally {
       setLoading(false);
       setRecipesLoaded(true);
@@ -270,6 +281,21 @@ function App() {
   // photo didn't, say exactly that so nobody retries and creates a duplicate.
   const photoFailureMessage = (err) => describeError(err, 'Recipe saved, but its photo was not added');
 
+  // Shows a recipe that was just added. The lists may be hiding it (it isn't
+  // cooked yet, and they show only cooked recipes by default), so going back to
+  // one would look as if the save had failed. If the recipes can't be reloaded,
+  // goes home with that error instead of claiming the recipe doesn't exist.
+  const openNewRecipe = async (recipeId, photoError) => {
+    const loaded = await loadRecipes();
+    if (loaded) {
+      setNavList(null); // not opened from a list
+      saveNavList(null);
+      setSavedNotice({ url: paths.recipe(recipeId), text: 'Recipe added' });
+    }
+    if (loaded || photoError) setError(photoError);
+    navigate(loaded ? paths.recipe(recipeId) : paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
+  };
+
   const handleAddRecipe = async (recipeData, photoFile) => {
     setError(null); // a repeated failure then shows (and scrolls to) its message again
     let res;
@@ -289,9 +315,7 @@ function App() {
         console.error(err);
       }
     }
-    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
-    await loadRecipes();
-    setError(photoError);
+    await openNewRecipe(res.data.id, photoError);
     return true;
   };
 
@@ -319,9 +343,7 @@ function App() {
       photoError = photoFailureMessage(err);
       console.error(err);
     }
-    navigate(paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
-    await loadRecipes();
-    setError(photoError);
+    await openNewRecipe(res.data.id, photoError);
     return true;
   };
 
@@ -344,8 +366,9 @@ function App() {
       }
     }
     // Stay on this recipe after saving; reloading the list refreshes it.
-    await loadRecipes();
-    setError(photoError);
+    const loaded = await loadRecipes();
+    if (loaded || photoError) setError(photoError);
+    if (loaded) setSavedNotice({ url: paths.recipe(selectedRecipe.id), text: 'Changes saved' });
     return true;
   };
 
@@ -736,6 +759,7 @@ function App() {
         </aside>
 
         <main className="main-content">
+          {savedNotice?.url === route.url && <div className="saved-notice" role="status">✓ {savedNotice.text}</div>}
           {error && <div className="error-message" role="alert" ref={errorRef}>{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 
