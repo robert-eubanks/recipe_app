@@ -350,6 +350,15 @@ makes local development work with no email setup.
   rather than editing an old one. Before applying a step to an existing database
   the server copies it to `recipes.db.bak-pre-migration-vN`.
 
+## iPhone and iPad app
+
+`ios/SecondHelpings.xcodeproj` is a SwiftUI app (iOS 18 or later) for reading recipes: sign in, browse, search, filter and Start cooking. It uses the same API and accounts as the website, and keeps the last download on the device so it works offline. Adding and editing stay on the website.
+
+- **Run it:** open the project in Xcode, choose a simulator or your device, and press Run. It connects to the live site.
+- **Use a local server instead:** in Product > Scheme > Edit Scheme > Run > Arguments, tick `-serverURL http://localhost:5000` (simulator, debug builds only).
+- **Test it:** press Command-U in Xcode. CI does not build the app.
+- **New files** added to the `ios/SecondHelpings` folder appear in the project automatically.
+
 ## Development notes
 
 - The frontend uses Vite (not Create React App). `npm start` in `frontend/` runs the
