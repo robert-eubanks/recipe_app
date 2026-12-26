@@ -20,6 +20,7 @@ frontend/.env.test.local
 frontend/.env.production.local
 
 # IDEs
+xcuserdata/
 .vscode/
 .idea/
 *.swp
