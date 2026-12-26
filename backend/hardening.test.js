@@ -310,3 +310,20 @@ test('the recipe box needs a true/false value and a recipe that exists', async (
   assert.strictEqual((await alice.put(`/api/recipes/${id}/box`, {})).status, 400);
   assert.strictEqual((await alice.put('/api/recipes/99999/box', { in_box: true })).status, 404);
 });
+
+test('using the app keeps you signed in: the cookie is renewed along with the session', async () => {
+  const boss = createClient(server.base);
+  const signIn = await boss.post('/api/auth/login', { identifier: 'boss', password: PASSWORD });
+  assert.strictEqual(signIn.status, 200);
+  const token = boss.cookie;
+
+  assert.strictEqual((await boss.get('/api/recipes')).headers.get('set-cookie'), null, 'not on every request');
+
+  await server.sql('UPDATE sessions SET last_seen_at = ?', [Date.now() - 2 * 24 * 60 * 60 * 1000]);
+  const renewed = (await boss.get('/api/recipes')).headers.get('set-cookie');
+  assert.ok(renewed.startsWith(`${token};`), 'same session');
+  assert.match(renewed, /Max-Age=2592000/);
+
+  await server.sql('UPDATE sessions SET last_seen_at = ?', [Date.now() - 2 * 24 * 60 * 60 * 1000]);
+  assert.match((await boss.post('/api/auth/logout')).headers.get('set-cookie'), /Max-Age=0/, 'signing out still wins');
+});

@@ -59,7 +59,7 @@ nonisolated extension Recipe {
     /// Same rule as the website: a dated cook, or a "We've made this" mark.
     var hasBeenCooked: Bool { (cookCount ?? 0) > 0 || (madeBeforeCount ?? 0) > 0 }
     var isFavorite: Bool { (iFavorited ?? 0) > 0 }
-    var category: String { categoryName ?? "Uncategorized" }
+    var category: String { categoryName ?? "No category" }
 
     /// Only web links are opened, never other kinds of URL.
     var sourceURL: URL? {
@@ -86,12 +86,35 @@ nonisolated extension Recipe {
         return sections
     }
 
+    /// A key for ticking each line off, by line id. Saving an edit on the website
+    /// gives every line a new id, so keys use the wording, which survives that.
+    static func tickKeys(for lines: [Line]) -> [Line.ID: String] {
+        var seen: [String: Int] = [:]
+        var keys: [Line.ID: String] = [:]
+        for line in lines {
+            let wording = "\(line.section ?? "")|\(line.text)"
+            seen[wording, default: 0] += 1
+            keys[line.id] = "\(wording)|\(seen[wording]!)"
+        }
+        return keys
+    }
+
     func matches(search: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return true }
         let short = [title, subtitle, author, description, tips, categoryName].compactMap { $0 }
         return (short + tags + ingredients.map(\.text) + instructions.map(\.text))
             .contains { $0.localizedStandardContains(query) }
+    }
+}
+
+nonisolated extension KeyedDecodingContainer {
+    /// Used by every `String?` above. Older recipes hold blank text instead of
+    /// nothing, which would show as a label with no value.
+    func decodeIfPresent(_ type: String.Type, forKey key: Key) throws -> String? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        let text = try decode(String.self, forKey: key)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 }
 
@@ -149,7 +172,7 @@ nonisolated extension [Recipe] {
             .map { RecipeGroup(name: $0.key, recipes: $0.value) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let loose = sortedByTitle().filter { $0.categoryName == nil }
-        return loose.isEmpty ? named : named + [RecipeGroup(name: "No category", recipes: loose)]
+        return loose.isEmpty ? named : named + [RecipeGroup(name: loose[0].category, recipes: loose)]
     }
 }
 

@@ -42,10 +42,11 @@ struct CookModeView: View {
     }
 
     private func checklist(_ lines: [Recipe.Line], kind: String) -> some View {
-        ForEach(Recipe.sections(of: lines)) { section in
+        let keys = Recipe.tickKeys(for: lines)
+        return ForEach(Recipe.sections(of: lines)) { section in
             if let title = section.title { Text(title).font(.headline).padding(.top, 6) }
             ForEach(Array(section.lines.enumerated()), id: \.element.id) { index, line in
-                row(key: "\(kind)-\(line.id)", label: kind == "step" ? "Step \(index + 1)" : nil, text: line.text)
+                row(key: "\(kind)|\(keys[line.id] ?? "")", label: kind == "step" ? "Step \(index + 1)" : nil, text: line.text)
             }
         }
     }

@@ -17,12 +17,17 @@ struct LibraryView: View {
     @State private var search = ""
     @State private var selection: Recipe.ID?
     @State private var confirmingSignOut = false
+    @State private var signingInAgain = false
 
     private var categories: [String] { Set(store.recipes.map(\.category)).sorted() }
 
+    private var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private var shown: [Recipe] {
         store.recipes.filter {
-            cookedFilter.includes($0)
+            // Like the website, a search looks through everything: leaving
+            // some out would look as if those recipes don't exist.
+            (isSearching || cookedFilter.includes($0))
                 && (category == nil || $0.category == category)
                 && (!favoritesOnly || $0.isFavorite)
                 && $0.matches(search: search)
@@ -45,10 +50,18 @@ struct LibraryView: View {
         }
         .task { await store.refresh() }
         .confirmationDialog("Sign out of Second Helpings?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await store.signOut() } }
+            Button("Sign out", role: .destructive) { store.signOut() }
         } message: {
             Text("Saved recipes are removed from this device.")
         }
+        .sheet(isPresented: $signingInAgain) {
+            NavigationStack {
+                SignInView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { signingInAgain = false } }
+                }
+            }
+        }
+        .onChange(of: store.needsSignIn) { _, needed in if !needed { signingInAgain = false } }
     }
 
     private var isNarrowed: Bool { category != nil || favoritesOnly }
@@ -90,8 +103,28 @@ struct LibraryView: View {
         .listRowSeparator(.hidden)
     }
 
+    /// On the list itself, with the count, so it's plain when recipes are hidden.
+    private var cookedPicker: some View {
+        Picker(selection: $cookedFilter) {
+            ForEach(CookedFilter.allCases) { Text($0.label).tag($0) }
+        } label: {
+            Text("Showing \(shown.count) of \(store.recipes.count)").foregroundStyle(.secondary)
+        }
+        .pickerStyle(.menu)
+        .font(.subheadline)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 0))
+        .listRowSeparator(.hidden)
+        .selectionDisabled()
+    }
+
     private var list: some View {
         List(selection: $selection) {
+            if store.needsSignIn {
+                Button("Sign in again to update your recipes", systemImage: "person.crop.circle.badge.exclamationmark") {
+                    signingInAgain = true
+                }
+            }
             if let notice = store.notice {
                 Label(notice, systemImage: "wifi.exclamationmark")
                     .font(.footnote)
@@ -107,6 +140,7 @@ struct LibraryView: View {
                 .listRowSeparator(.hidden)
                 .selectionDisabled()
                 if isNarrowed { activeFilters }
+                if !isSearching { cookedPicker }
             }
             switch layout {
             case .recipes:
@@ -124,16 +158,16 @@ struct LibraryView: View {
         }
         .overlay {
             if !store.hasLoaded {
-                if store.notice == nil { ProgressView("Loading recipes…") }
+                if store.notice == nil, !store.needsSignIn { ProgressView("Loading recipes…") }
             } else if shown.isEmpty {
                 ContentUnavailableView {
                     Label("No recipes found", systemImage: "magnifyingglass")
                 } description: {
-                    Text(cookedFilter == .all ? "Try a different search or filter."
+                    Text(isSearching || cookedFilter == .all ? "Try a different search or filter."
                          : "Only “\(cookedFilter.label)” recipes are showing.")
                 } actions: {
                     if isNarrowed { Button("Clear filters", action: clearFilters) }
-                    if cookedFilter != .all { Button("Show all recipes") { cookedFilter = .all } }
+                    if !isSearching, cookedFilter != .all { Button("Show all recipes") { cookedFilter = .all } }
                 }
             }
         }
@@ -144,9 +178,6 @@ struct LibraryView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu("Filter", systemImage: category == nil && !favoritesOnly
                  ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
-                Picker("Show", selection: $cookedFilter) {
-                    ForEach(CookedFilter.allCases) { Text($0.label).tag($0) }
-                }
                 Toggle("My favorites", systemImage: "heart", isOn: $favoritesOnly)
                 Picker("Category", selection: $category) {
                     Text("All categories").tag(String?.none)
@@ -190,7 +221,7 @@ private struct RecipeRow: View {
             }
             Spacer(minLength: 0)
             if recipe.isFavorite {
-                Image(systemName: "heart.fill").foregroundStyle(.tint).accessibilityLabel("Favorite")
+                Image(systemName: "heart.fill").foregroundStyle(.primary).accessibilityLabel("Favorite")
             }
         }
     }
@@ -208,7 +239,7 @@ private struct IndexSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(recipe.title)
                     if showsCategory {
-                        Text(recipe.categoryName ?? "No category").font(.caption).foregroundStyle(.secondary)
+                        Text(recipe.category).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .tag(recipe.id)

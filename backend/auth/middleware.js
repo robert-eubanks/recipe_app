@@ -1,4 +1,4 @@
-const { getSessionUser } = require('./service');
+const { getSessionUser, SESSION_MS } = require('./service');
 
 const COOKIE_NAME = 'recipe_session';
 
@@ -22,10 +22,15 @@ function setSessionCookie(req, res, token, maxAgeMs) {
 }
 
 // Attaches req.user (the signed-in, active user) when the session cookie is valid.
+// When the session was just extended, the cookie is re-sent with the same new
+// expiry; otherwise it would lapse 30 days after signing in, however often the
+// app is used. Not on photos: those responses are cached by the browser.
 function loadUser(db) {
   return async (req, res, next) => {
     try {
-      const row = await getSessionUser(db, getSessionToken(req));
+      const token = getSessionToken(req);
+      const row = await getSessionUser(db, token);
+      if (row?.session_extended && req.baseUrl === '/api') setSessionCookie(req, res, token, SESSION_MS);
       req.user = row || null;
       next();
     } catch (err) {

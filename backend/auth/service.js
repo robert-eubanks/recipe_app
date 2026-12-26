@@ -52,6 +52,7 @@ async function getSessionUser(db, token, now = Date.now()) {
   if (!row) return null;
   if (now - row.last_seen_at > SESSION_REFRESH_AFTER_MS) {
     await db.run('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', [now, now + SESSION_MS, id]);
+    row.session_extended = true; // the cookie needs the new expiry too (see loadUser)
   }
   return row;
 }

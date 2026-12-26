@@ -33,14 +33,21 @@ nonisolated enum APIClient {
         return try JSONDecoder().decode(Reply.self, from: await send("POST", "/api/auth/login", body: body)).user
     }
 
-    static func signOut() async throws { _ = try await send("POST", "/api/auth/logout") }
+    /// Forgets the sign-in on this device now, and returns the request that tells
+    /// the server, which can take as long as it needs.
+    static func signOutLocally() -> URLRequest? {
+        guard let url = url("/api/auth/logout") else { return nil }
+        let storage = HTTPCookieStorage.shared
+        let cookies = storage.cookies(for: url) ?? []
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false // the reply must not touch a newer sign-in
+        request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies)
+        cookies.forEach(storage.deleteCookie)
+        return request
+    }
 
     static func recipes() async throws -> Data { try await send("GET", "/api/recipes") }
-
-    static func clearCookies() {
-        let storage = HTTPCookieStorage.shared
-        storage.cookies(for: baseURL)?.forEach(storage.deleteCookie)
-    }
 
     private static func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
         guard let url = url(path) else { throw URLError(.badURL) }

@@ -17,7 +17,7 @@ struct RecipeTests {
     @Test func decodesARecipeWithMissingDetails() throws {
         let recipe = try recipe()
         #expect(recipe.title == "Carrot Cake")
-        #expect(recipe.category == "Uncategorized")
+        #expect(recipe.category == "No category")
         #expect(!recipe.hasBeenCooked)
     }
 
@@ -57,5 +57,23 @@ struct RecipeTests {
         #expect(letters[0].recipes.map(\.title) == ["2 Bean Soup", "10 Layer Cake"])
         #expect(letters[3].recipes.map(\.title) == ["Éclairs", "Eggs"])
         #expect(recipes.groupedByCategory().map(\.name) == ["Baking", "Pies", "No category"])
+    }
+
+    @Test func blankDetailsCountAsMissing() throws {
+        let recipe = try recipe(#", "author": "", "servings": "  ", "subtitle": "Moist", "tips": null"#)
+        #expect(recipe.author == nil)
+        #expect(recipe.servings == nil)
+        #expect(recipe.subtitle == "Moist")
+        #expect(recipe.tips == nil)
+    }
+
+    @Test func ticksSurviveAnEditOnTheWebsite() {
+        func line(_ id: Int, _ text: String) -> Recipe.Line { .init(id: id, text: text, section: nil) }
+        let before = Recipe.tickKeys(for: [line(1, "Salt"), line(2, "Flour"), line(3, "Salt")])
+        let after = Recipe.tickKeys(for: [line(11, "Salt"), line(12, "Rye flour"), line(13, "Salt")])
+        #expect(before[1] == after[11])
+        #expect(before[3] == after[13])
+        #expect(before[1] != before[3])
+        #expect(before[2] != after[12])
     }
 }

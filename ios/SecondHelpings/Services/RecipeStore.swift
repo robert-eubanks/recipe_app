@@ -8,7 +8,11 @@ final class RecipeStore {
     private(set) var user: User?
     private(set) var recipes: [Recipe] = []
     private(set) var hasLoaded = false
-    private(set) var isRefreshing = false
+    /// The sign-in ran out. Saved recipes stay readable until they sign in again.
+    private(set) var needsSignIn = false
+    /// When recipes last arrived. Photos that failed to load try again after this.
+    private(set) var lastRefresh: Date?
+    private var refreshTask: Task<Void, Never>?
     /// Why the recipes on screen may be out of date.
     private(set) var notice: String?
 
@@ -26,54 +30,86 @@ final class RecipeStore {
     }
 
     func signIn(identifier: String, password: String) async throws {
-        let user = try await APIClient.signIn(identifier: identifier, password: password)
-        UserDefaults.standard.set(try JSONEncoder().encode(user), forKey: Self.userKey)
+        let newUser = try await APIClient.signIn(identifier: identifier, password: password)
+        cancelRefresh()
+        if let user, user.id != newUser.id { forgetRecipes() }
+        UserDefaults.standard.set(try JSONEncoder().encode(newUser), forKey: Self.userKey)
+        user = newUser
+        needsSignIn = false
         notice = nil
-        self.user = user
+        Task { await refresh() }
     }
 
-    func signOut() async {
-        // Offline, the server can't be told, but this device still forgets everything.
-        try? await APIClient.signOut()
-        forgetEverything()
+    func signOut() {
+        let tellServer = APIClient.signOutLocally()
+        cancelRefresh()
+        forgetRecipes()
+        UserDefaults.standard.removeObject(forKey: Self.userKey)
+        user = nil
+        needsSignIn = false
+        notice = nil
+        if let tellServer { Task { _ = try? await URLSession.shared.data(for: tellServer) } }
     }
 
+    /// Callers share one download. It has its own task, so a view going away
+    /// doesn't stop it, and signing out or in does.
     func refresh() async {
-        guard let refreshingFor = user, !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        guard user != nil else { return }
+        let task = refreshTask ?? Task { await download() }
+        refreshTask = task
+        await task.value
+    }
+
+    private func cancelRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    private func download() async {
+        var fresh: Result<(Data, [Recipe]), Error>
         do {
             let data = try await APIClient.recipes()
-            let fresh = try Recipe.decodeList(from: data)
-            guard user == refreshingFor else { return } // signed out meanwhile
-            recipes = fresh
-            hasLoaded = true
-            notice = nil
-            try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try? data.write(to: Self.cacheFile, options: .atomic)
-        } catch let error as APIError where error.status == 401 {
-            guard user == refreshingFor else { return }
-            forgetEverything()
-            notice = "Please sign in again."
-        } catch is CancellationError {
-        } catch let error as URLError where error.code == .cancelled {
-        } catch is URLError {
-            notice = hasLoaded ? "Offline. Showing saved recipes." : "Can't reach the server. Check your connection."
-        } catch let error as APIError {
-            notice = error.message
+            fresh = .success((data, try Recipe.decodeList(from: data)))
         } catch {
+            fresh = .failure(error)
+        }
+        guard !Task.isCancelled else { return } // signed out, or in as someone else, meanwhile
+        refreshTask = nil
+        switch fresh {
+        case .success(let (data, list)):
+            recipes = list
+            hasLoaded = true
+            needsSignIn = false
+            notice = nil
+            lastRefresh = .now
+            save(data)
+        case .failure(let error as APIError) where error.status == 401:
+            // Keep what's on screen: someone may be halfway through cooking.
+            needsSignIn = true
+            notice = nil
+        case .failure(let error as APIError):
+            notice = error.message
+        case .failure(is URLError):
+            notice = hasLoaded ? "Offline. Showing saved recipes." : "Can't reach the server. Check your connection."
+        case .failure:
             notice = "The recipes couldn't be read. The app may need an update."
         }
     }
 
-    private func forgetEverything() {
-        APIClient.clearCookies()
+    private func save(_ data: Data) {
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try? data.write(to: Self.cacheFile, options: .atomic)
+        // Left out of backups, so a restore can't bring recipes back after signing out.
+        var file = Self.cacheFile
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
+    }
+
+    private func forgetRecipes() {
         PhotoLoader.clear()
-        UserDefaults.standard.removeObject(forKey: Self.userKey)
         try? FileManager.default.removeItem(at: Self.cacheFile)
-        user = nil
         recipes = []
         hasLoaded = false
-        notice = nil
     }
 }
