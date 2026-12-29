@@ -834,3 +834,11 @@
 .profile-section + .profile-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #eee; }
 .profile-section h3 { margin: 0 0 10px; font-size: 16px; }
 .account-panel .auth-field input { padding: 9px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+
+/* Family: the "Family only" filter, the badge on cards, and the move-to-Family bar */
+.family-only-toggle { border: 1px solid #ccc; border-radius: 999px; margin-left: 6px; }
+.recipe-card-family { color: #7a5a2c; font-weight: 600; }
+.bulk-bars { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.bulk-bars > .bulk-made-bar-active { flex: 1 1 100%; }
+.recipe-card-unselectable { opacity: 0.45; cursor: not-allowed; }
+@media print { .bulk-bars { display: none; } }

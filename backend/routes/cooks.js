@@ -15,7 +15,7 @@ const UNKNOWN_COOK = 'Unknown cook'; // an old entry with no account and no name
 // (cooked_by is empty). Older entries may carry a typed name, for example a
 // family member without an account, and that name is what is shown.
 const COOK_COLUMNS = `cl.id, cl.recipe_id, cl.cooked_on, cl.review, cl.user_id, cl.created_at,
-  COALESCE(cl.cooked_by, u.username, '${UNKNOWN_COOK}') AS cooked_by,
+  COALESCE(cl.cooked_by, u.display_name, u.username, '${UNKNOWN_COOK}') AS cooked_by,
   (cl.cooked_by IS NULL AND cl.user_id IS NOT NULL) AS by_logger`;
 
 // A real calendar day as YYYY-MM-DD, not in the future. Date.parse alone would
@@ -51,13 +51,14 @@ function cleanReview(value) {
 // visibility.js) but still counted.
 async function cookSummary(db, recipeId, viewer) {
   const rows = await db.all(
-    `SELECT cl.user_id, cl.cooked_by, u.username, COUNT(*) AS count, MAX(cl.cooked_on) AS last_cooked_on
+    `SELECT cl.user_id, cl.cooked_by, COALESCE(u.display_name, u.username) AS username, COUNT(*) AS count, MAX(cl.cooked_on) AS last_cooked_on
      FROM cook_log cl LEFT JOIN users u ON u.id = cl.user_id
      WHERE cl.recipe_id = ?
      GROUP BY cl.user_id, cl.cooked_by`,
     [recipeId]
   );
-  const accounts = await db.all('SELECT id, username FROM users WHERE username IS NOT NULL');
+  // Typed names are matched to accounts by username; the account's display name is shown.
+  const accounts = await db.all('SELECT id, username, COALESCE(display_name, username) AS shown FROM users WHERE username IS NOT NULL');
   const accountByName = new Map(accounts.map((a) => [a.username.toLowerCase(), a]));
 
   const people = new Map();
@@ -67,7 +68,7 @@ async function cookSummary(db, recipeId, viewer) {
       [key, name, userId] = [`u${row.user_id}`, row.username || UNKNOWN_COOK, row.user_id];
     } else if (row.cooked_by != null && accountByName.has(row.cooked_by.toLowerCase())) {
       const account = accountByName.get(row.cooked_by.toLowerCase());
-      [key, name, userId] = [`u${account.id}`, account.username, account.id];
+      [key, name, userId] = [`u${account.id}`, account.shown, account.id];
     } else if (row.cooked_by != null) {
       [key, name, userId] = [`n${row.cooked_by.toLowerCase()}`, row.cooked_by, null];
     } else {
@@ -111,7 +112,7 @@ async function cookSummary(db, recipeId, viewer) {
 // Who has marked a recipe "We've made this" (no date), oldest mark first.
 async function madeBeforeBy(db, recipeId, viewer, canSee) {
   const rows = await db.all(
-    `SELECT m.user_id, u.username FROM recipe_made_before m JOIN users u ON u.id = m.user_id
+    `SELECT m.user_id, COALESCE(u.display_name, u.username) AS username FROM recipe_made_before m JOIN users u ON u.id = m.user_id
      WHERE m.recipe_id = ? AND u.username IS NOT NULL ORDER BY m.created_at, u.username`,
     [recipeId]
   );

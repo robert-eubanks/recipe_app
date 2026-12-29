@@ -19,7 +19,7 @@ function memoryDb() {
 
 async function cookLogDb() {
   const db = memoryDb();
-  await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)');
+  await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT)');
   await db.run("INSERT INTO users (id, username) VALUES (7, 'alice'), (8, 'bob')");
   await db.run(`CREATE TABLE cook_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, recipe_id INTEGER NOT NULL, cooked_on DATE NOT NULL,
@@ -135,7 +135,7 @@ test('who favorited a recipe hides names the viewer may not see', async () => {
   await withVisibility(onlyMyself, async () => {
     const { attachFavoriters } = require('./recipe-service');
     const db = memoryDb();
-    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)');
+    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT)');
     await db.run('CREATE TABLE recipe_favorites (user_id INTEGER, recipe_id INTEGER, created_at DATETIME)');
     await db.run("INSERT INTO users (id, username) VALUES (7, 'me'), (8, 'other')");
     await db.run("INSERT INTO recipe_favorites VALUES (8, 1, '2026-01-01'), (7, 1, '2026-01-02')");

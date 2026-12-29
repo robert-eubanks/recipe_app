@@ -306,12 +306,23 @@ const v9 = async (conn) => {
   await addColumn(conn, 'users', 'prefs TEXT');
 };
 
+// v10: Family Style. A recipe can be marked as a family recipe, which puts it in
+// its owner's recipe box in the Family Style view. The writer picks how its index
+// card looks, and can attach a scan or photo of the original handwritten card.
+const v10 = async (conn) => {
+  await addColumn(conn, 'recipes', 'is_family INTEGER NOT NULL DEFAULT 0');
+  await addColumn(conn, 'recipes', 'card_style TEXT');
+  await addColumn(conn, 'recipes', 'card_scan_path TEXT');
+  await conn.run('CREATE INDEX IF NOT EXISTS idx_recipes_family_owner ON recipes(is_family, owner_id)');
+};
+
 const MIGRATIONS = [
   { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
   { version: 6, up: v6 },
   { version: 7, up: v7 },
   { version: 8, up: v8 },
   { version: 9, up: v9 },
+  { version: 10, up: v10 },
 ];
 
 module.exports = { MIGRATIONS };

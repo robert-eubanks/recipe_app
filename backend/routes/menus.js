@@ -25,7 +25,7 @@ function cleanShared(value) {
   return value;
 }
 
-const MENU_COLUMNS = `m.id, m.name, m.shared, m.user_id, m.created_at, u.username AS owner,
+const MENU_COLUMNS = `m.id, m.name, m.shared, m.user_id, m.created_at, COALESCE(u.display_name, u.username) AS owner,
   (SELECT COUNT(*) FROM menu_entries e WHERE e.menu_id = m.id) AS recipe_count`;
 
 function createMenusRouter({ db }) {
