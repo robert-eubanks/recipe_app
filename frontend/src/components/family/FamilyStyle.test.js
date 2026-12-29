@@ -181,3 +181,45 @@ test('your own empty box offers to add a family recipe', async () => {
   click(button('Add a family recipe'));
   expect(onAdd).toHaveBeenCalled();
 });
+
+test('searching the shelf finds cards in every box by title, ingredient or author', async () => {
+  await open('/family');
+  const input = view.container.querySelector('#family-search-input');
+  const results = () => [...view.container.querySelectorAll('.family-search-results li')].map((li) => li.textContent);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'stew');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(results()).toEqual(['My stewYour box']);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'ruth');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(results()).toEqual(["Apple pieAunt Ann's box"]);
+  click(view.container.querySelector('.family-search-results button'));
+  expect(path()).toBe('/family/ann/r/2');
+});
+
+test('a search that matches nothing says so, and non-family recipes are never found', async () => {
+  await open('/family');
+  const input = view.container.querySelector('#family-search-input');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Not family');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(view.container.querySelector('.family-search-none').textContent).toBe('No family cards match "Not family".');
+});
+
+test('Print card prints just this card', async () => {
+  await open('/family/ann/r/2');
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    expect(document.body.classList.contains('print-family-card')).toBe(true);
+  });
+  click(button('Print card'));
+  expect(print).toHaveBeenCalled();
+  act(() => { window.dispatchEvent(new Event('afterprint')); });
+  expect(document.body.classList.contains('print-family-card')).toBe(false);
+  const pages = document.querySelectorAll('body > .card-print .card-print-page');
+  expect(pages).toHaveLength(2); // front, and a back for the notes
+  expect(pages[1].textContent).toContain('Cool only five minutes');
+});

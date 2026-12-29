@@ -25,6 +25,7 @@ import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hidd
 import { isFamilyRecipe, readFamilyOnly, saveFamilyOnly, hiddenByFamilyMessage } from './utils/familyFilter';
 import { useRoute, navigate, paths, isBrowseRoute, isFamilyRoute, confirmLeave } from './utils/router';
 import FamilyStyle from './components/family/FamilyStyle';
+import ViewSwitch from './components/ViewSwitch';
 import { groupByLetter } from './utils/indexing';
 import { useScrollMemory } from './hooks/useScrollMemory';
 import { usePageTitle } from './hooks/usePageTitle';
@@ -103,7 +104,7 @@ function saveNavList(list) {
 const GRID_ROUTES = ['home', 'all', 'category', 'uncategorized', 'box', 'favorites', 'new-uncooked', 'search'];
 
 function App() {
-  const { user, logout } = useContext(AuthContext);
+  const { user, logout, updateUser } = useContext(AuthContext);
   const route = useRoute();
   const [recipes, setRecipes] = useState([]);
   const [recipesLoaded, setRecipesLoaded] = useState(false);
@@ -139,6 +140,14 @@ function App() {
   if (isBrowseRoute(route)) lastBrowse.current = route.url;
   if (isBrowseRoute(route) && route.name !== 'search') lastList.current = route.url;
   const goBack = () => navigate(lastBrowse.current);
+
+  // À la carte or Family Style. The screen on show decides it; screens that
+  // belong to neither (adding a recipe, your profile) keep the one you chose.
+  const savedView = user?.prefs?.ui;
+  const view = isFamilyRoute(route) ? 'family'
+    : isBrowseRoute(route) || route.name === 'recipe' ? 'alacarte'
+      : savedView || 'alacarte';
+  const homePath = view === 'family' ? paths.familyShelf() : paths.home();
 
   // Fetch all recipes on mount
   useEffect(() => {
@@ -604,6 +613,28 @@ function App() {
     }
   };
 
+  // Switching views remembers the choice with your account, so every device
+  // opens the same way next time.
+  const switchView = (next) => {
+    setAccountOpen(false);
+    setBrowseOpen(false);
+    navigate(next === 'family' ? paths.familyShelf() : paths.home());
+    if (next === savedView) return;
+    updateUser?.((u) => (u ? { ...u, prefs: { ...u.prefs, ui: next } } : u));
+    axios.patch('/api/auth/prefs', { ui: next }).catch((err) => console.error('Could not save the view choice', err));
+  };
+
+  // Arriving at the front page opens the view you use. Before you've chosen,
+  // that is Family Style once there are family recipes to see.
+  const landingChecked = useRef(false);
+  useEffect(() => {
+    if (landingChecked.current || (recipes.length === 0 && savedView === undefined)) return;
+    landingChecked.current = true;
+    if (route.name !== 'home') return;
+    const preferred = savedView || (recipes.some((r) => r.is_family) ? 'family' : 'alacarte');
+    if (preferred === 'family') navigate(paths.familyShelf(), { replace: true });
+  }, [recipes, savedView, route.name]);
+
   const go = (path) => {
     setAccountOpen(false);
     setBrowseOpen(false);
@@ -725,10 +756,12 @@ function App() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
         </button>
         <h1>
-          <button type="button" className="app-title" onClick={() => go(paths.home())}>
+          <button type="button" className="app-title" onClick={() => go(homePath)}>
             <span className="app-title-icon">🍳 </span>Second Helpings
           </button>
         </h1>
+
+        <ViewSwitch value={view} onChange={switchView} className="wide-only view-switch-header" />
 
         <button
           type="button"
@@ -783,7 +816,7 @@ function App() {
         </div>
       </header>
 
-      <div className="app-container">
+      <div className={`app-container ${view === 'family' && isFamilyRoute(route) ? 'app-container-family' : ''}`}>
         <aside className={`sidebar ${browseOpen ? 'sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
           {/* Wide screens only: folds the sidebar to a thin strip to give the recipes more room. */}
           <button
@@ -798,13 +831,8 @@ function App() {
             <span aria-hidden="true">{sidebarCollapsed ? '»' : '«'}</span>
           </button>
           <nav id="browse-nav" aria-label="Browse recipes">
-            <button
-              type="button"
-              className={`sidebar-link sidebar-link-family ${isFamilyRoute(route) ? 'active' : ''}`}
-              onClick={() => go(paths.familyShelf())}
-            >
-              Family recipe boxes
-            </button>
+            {/* On phones the header has no room, so the switch leads the menu. */}
+            <ViewSwitch value={view} onChange={switchView} className="phone-only view-switch-drawer" />
 
             <button
               type="button"
@@ -923,7 +951,7 @@ function App() {
               categories={categories}
               onSubmit={handleAddRecipe}
               onCancel={goBack}
-              defaultFamily={lastBrowse.current.startsWith(paths.familyShelf())}
+              defaultFamily={view === 'family' || lastBrowse.current.startsWith(paths.familyShelf())}
             />
           ) : isFamilyRoute(route) ? (
             <FamilyStyle

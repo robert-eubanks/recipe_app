@@ -80,3 +80,27 @@ test('changing only the capitalization of your own username is allowed', async (
 test('signed-out visitors cannot change a profile', async () => {
   assert.strictEqual((await createClient(server.base).patch('/api/auth/profile', { display_name: 'Nope' })).status, 401);
 });
+
+test('your view choice is saved with your account and comes back when you sign in', async () => {
+  const c = await makeUser('fay@example.com', 'fay');
+  assert.deepStrictEqual((await c.get('/api/auth/me')).body.user.prefs, {});
+  let res = await c.patch('/api/auth/prefs', { ui: 'family' });
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  assert.deepStrictEqual(res.body.prefs, { ui: 'family' });
+
+  const again = createClient(server.base);
+  await again.post('/api/auth/login', { identifier: 'fay', password: STRONG });
+  assert.deepStrictEqual((await again.get('/api/auth/me')).body.user.prefs, { ui: 'family' });
+
+  res = await c.patch('/api/auth/prefs', { ui: 'alacarte' });
+  assert.deepStrictEqual(res.body.prefs, { ui: 'alacarte' });
+});
+
+test('unknown preferences and values are refused', async () => {
+  const c = await makeUser('gus@example.com', 'gus');
+  assert.strictEqual((await c.patch('/api/auth/prefs', { ui: 'fancy' })).status, 400);
+  assert.strictEqual((await c.patch('/api/auth/prefs', { theme: 'dark' })).status, 400);
+  assert.strictEqual((await c.patch('/api/auth/prefs', {})).status, 400);
+  assert.strictEqual((await createClient(server.base).patch('/api/auth/prefs', { ui: 'family' })).status, 401);
+  assert.deepStrictEqual((await c.get('/api/auth/me')).body.user.prefs, {});
+});
