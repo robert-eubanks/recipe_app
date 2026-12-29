@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import StarRating from './StarRating';
 import ListFieldEditor from './ListFieldEditor';
 import NutritionFieldEditor from './NutritionFieldEditor';
+import CardStylePicker from './family/CardStylePicker';
 import { parseIngredients, parseInstructions } from '../utils/parseList';
 import { NUTRITION_FIELDS } from '../utils/parseNutrition';
 
@@ -48,6 +49,7 @@ function RecipeFormFields({
   existingPhoto,
   removePhoto,
   onRemovePhotoChange,
+  showFamilyOptions = false,
 }) {
   const {
     formData,
@@ -155,6 +157,31 @@ function RecipeFormFields({
           </select>
         </div>
       </div>
+
+      {showFamilyOptions && (
+        <fieldset className="form-section">
+          <legend>Family recipe</legend>
+          <div className="form-group">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                name="is_family"
+                checked={Boolean(formData.is_family)}
+                onChange={(e) => onFieldChange({ target: { name: 'is_family', value: e.target.checked } })}
+              />
+              A family recipe: it goes in your recipe box in Family Style
+            </label>
+          </div>
+          {formData.is_family && (
+            <CardStylePicker
+              value={formData.card_style}
+              onChange={(value) => onFieldChange({ target: { name: 'card_style', value } })}
+              title={formData.title}
+              ingredients={formData.ingredients}
+            />
+          )}
+        </fieldset>
+      )}
 
       <fieldset className="form-section">
         <legend>Ingredients &amp; instructions</legend>

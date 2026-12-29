@@ -4,6 +4,10 @@
   "description": "Recipe app React frontend",
   "private": true,
   "dependencies": {
+    "@fontsource/caveat": "^6.0.1",
+    "@fontsource/courier-prime": "^6.0.0",
+    "@fontsource/homemade-apple": "^6.0.0",
+    "@fontsource/special-elite": "^6.0.0",
     "axios": "^1.4.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

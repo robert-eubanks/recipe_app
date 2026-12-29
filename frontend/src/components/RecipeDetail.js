@@ -162,6 +162,7 @@ function RecipeDetail({ recipe, categories, onUpdate, onDelete, onRate, onToggle
           existingPhoto={recipe.image_path ? { path: recipe.image_path, title: recipe.title } : null}
           removePhoto={removePhoto}
           onRemovePhotoChange={setRemovePhoto}
+          showFamilyOptions
         />
 
         <div className="form-actions">

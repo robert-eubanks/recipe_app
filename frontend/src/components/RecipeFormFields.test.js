@@ -215,3 +215,21 @@ test('adding a recipe asks for your rating and your notes', () => {
   expect(container.querySelector('textarea[name="notes"]')).not.toBeNull();
   expect(container.textContent).toMatch(/Posted as your first comment/);
 });
+
+function FamilyHarness({ recipe }) {
+  const form = useRecipeFormState(recipe);
+  latestFormData = form.formData;
+  return <RecipeFormFields form={form} categories={[]} onPhotoFileChange={() => {}} showFamilyOptions />;
+}
+
+test('editing can mark a recipe as family and pick its card style', () => {
+  act(() => { root.render(<FamilyHarness recipe={{ title: 'Stew', is_family: false }} />); });
+  const familyBox = Array.from(container.querySelectorAll('.checkbox-label')).find((l) => l.textContent.includes('A family recipe'));
+  expect(container.querySelector('.card-style-picker')).toBeNull();
+  click(familyBox.querySelector('input'));
+  expect(latestFormData.is_family).toBe(true);
+  const options = container.querySelectorAll('.card-style-option input');
+  expect(options).toHaveLength(4);
+  click(options[1]);
+  expect(latestFormData.card_style).toBe('courier');
+});
