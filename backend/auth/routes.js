@@ -271,6 +271,27 @@ function createAuthRouter({ db, mailer, config }) {
     }
   });
 
+  // ---- your preferences, kept with your account so every device agrees ----
+  // Only known keys with known values are stored; others are refused.
+  const PREF_VALUES = { ui: ['alacarte', 'family'] };
+
+  router.patch('/prefs', requireUser, async (req, res, next) => {
+    try {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+      if (!body || Object.keys(body).length === 0) return res.status(400).json({ error: 'Send at least one preference' });
+      for (const [key, value] of Object.entries(body)) {
+        if (!PREF_VALUES[key]) return res.status(400).json({ error: `Unknown preference: ${key}` });
+        if (!PREF_VALUES[key].includes(value)) return res.status(400).json({ error: `${key} must be one of: ${PREF_VALUES[key].join(', ')}` });
+      }
+      const current = await db.get('SELECT prefs FROM users WHERE id = ?', [req.user.id]);
+      const prefs = { ...svc.parsePrefs(current?.prefs), ...body };
+      await db.run('UPDATE users SET prefs = ? WHERE id = ?', [JSON.stringify(prefs), req.user.id]);
+      res.json({ prefs });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ---- changing your own password ----
 
   router.post('/change-password', requireUser, async (req, res, next) => {

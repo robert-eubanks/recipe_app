@@ -114,3 +114,34 @@
 .family-stage .btn, .family-shelf .btn { width: auto; }
 .family-nav { width: min(100%, 620px); justify-content: space-between; }
 .family-nav .family-up { flex: 1 1 auto; max-width: 260px; }
+
+/* Printing one card: everything else in the page is left out, and the card
+   prints as 6 x 4 inch pages, front then back. */
+.card-print { display: none; }
+@page family-card { size: 6in 4in; margin: 0.2in; }
+@media print {
+  body.print-family-card > :not(.card-print) { display: none !important; }
+  body.print-family-card > .card-print { display: block; }
+  .card-print-page {
+    --card-line: 0.24in;
+    page: family-card; break-after: page; box-sizing: border-box; width: 5.6in; height: 3.6in; overflow: hidden;
+    box-shadow: none; border: none; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .card-print-page:last-child { break-after: auto; }
+  /* Plain stock in print (Chrome misplaces the ruled lines), with the red rule under the title */
+  .card-print-page { background: #fff; }
+  .card-print-page .index-card-title { line-height: 0.3in; border-bottom: 1.5px solid #d77a74; margin-bottom: 0.08in; }
+  .card-print-page ul, .card-print-page ol { margin: 0; padding: 0 0 0 1.2em; }
+  .card-print-page .card-ingredients { list-style: none; padding: 0; columns: 2; }
+}
+
+/* Searching every family card from the shelf */
+.family-search { margin: 0 0 20px; max-width: 520px; }
+.family-search input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; }
+.family-search-results { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid #e6d9c3; border-radius: 6px; background: #fdfaf1; }
+.family-search-results li + li { border-top: 1px solid #ece3cc; }
+.family-search-results button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 9px 12px; cursor: pointer; font: inherit; color: inherit; }
+.family-search-results button:hover, .family-search-results button:focus-visible { background: #f3ead2; }
+.family-search-title { font-weight: 600; }
+.family-search-where { display: block; font-size: 13px; color: #666; }
+.family-search-none { margin: 8px 0 0; color: #666; }

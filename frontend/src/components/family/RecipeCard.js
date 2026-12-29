@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { cardStyleOf } from './cardStyles';
 import { describeError } from '../../utils/errors';
@@ -85,8 +86,32 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
   );
   const byline = <p className="card-byline">From the kitchen of {author}</p>;
 
+  // Only shown when printing: the front, then the back if it has anything, each
+  // on its own 6 x 4 inch page, so it can go back in a real box. It sits
+  // directly in <body> because page sizes only apply to the page's main flow.
+  const printed = createPortal(
+    <div className="card-print" aria-hidden="true">
+      <div className={`index-card card-print-page card-style-${style}`}>
+        <p className="index-card-title">{recipe.title}</p>
+        {recipe.description && <p className="card-description">{recipe.description}</p>}
+        {ingredientList}
+        {directionList}
+        {!notes && byline}
+      </div>
+      {notes && (
+        <div className={`index-card card-print-page card-style-${style}`}>
+          {notesBlock}
+          {byline}
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+
   if (modern) {
     return (
+      <>
+      {printed}
       <article className="modern-card" aria-label={recipe.title}>
         <h3>{recipe.title}</h3>
         {recipe.description && <p className="modern-card-description">{recipe.description}</p>}
@@ -96,6 +121,7 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
         {notes && <><h4>Notes</h4><p className="modern-card-notes">{notes}</p></>}
         {scanBlock}
       </article>
+      </>
     );
   }
 
@@ -104,6 +130,7 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
   const backHasContent = (directionsOnBack && directionList) || notes || recipe.card_scan_path || canEdit;
   return (
     <div className="card-flipper">
+      {printed}
       {flipped ? (
         <article key="back" className={`index-card recipe-index-card card-style-${style} card-face card-back`} aria-label={`${recipe.title}, back of the card`}>
           {directionsOnBack && directionList}

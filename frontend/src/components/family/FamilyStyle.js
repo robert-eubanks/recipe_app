@@ -107,6 +107,17 @@ function FamilyStyle({ route, recipes, categories, onRecipePatched, onAddRecipe 
     },
   };
 
+  // Prints just this card (see .card-print), as 6 x 4 inch pages.
+  const printCard = () => {
+    document.body.classList.add('print-family-card');
+    const done = () => {
+      document.body.classList.remove('print-family-card');
+      window.removeEventListener('afterprint', done);
+    };
+    window.addEventListener('afterprint', done);
+    window.print();
+  };
+
   const toggleModern = () => {
     setModern((on) => {
       try { localStorage.setItem(MODERN_KEY, on ? '0' : '1'); } catch { /* just this visit */ }
@@ -118,7 +129,14 @@ function FamilyStyle({ route, recipes, categories, onRecipePatched, onAddRecipe 
   if (!boxes) return <div className="loading">Loading…</div>;
 
   if (route.name === 'family-shelf') {
-    return <FamilyShelf boxes={shelf} onOpen={(b) => navigate(paths.familyBox(b.username))} />;
+    return (
+      <FamilyShelf
+        boxes={shelf}
+        recipes={recipes}
+        onOpen={(b) => navigate(paths.familyBox(b.username))}
+        onOpenRecipe={(b, r) => navigate(paths.familyCard(b.username, r.id))}
+      />
+    );
   }
 
   if (!box) {
@@ -183,6 +201,9 @@ function FamilyStyle({ route, recipes, categories, onRecipePatched, onAddRecipe 
                   </button>
                   <button type="button" className="btn btn-secondary btn-small" onClick={() => navigate(paths.recipe(recipe.id))}>
                     Open full recipe
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-small" onClick={printCard}>
+                    Print card
                   </button>
                 </div>
                 <RecipeCard

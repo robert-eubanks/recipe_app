@@ -1,9 +1,10 @@
 import React, { act } from 'react';
 import axios from 'axios';
 import App from './App';
+import { AuthContext } from './components/AuthGate';
 import { mount, click, type, submit, flush, byText } from './testUtils';
 
-vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const daysAgo = (n) => {
   const d = new Date(Date.now() - n * 86400000);
@@ -825,4 +826,89 @@ test('adding a family card uploads the scan of the original once the recipe is s
   expect(axios.post.mock.calls[1][0]).toBe('/api/recipes/99/card-scan');
   expect(axios.post.mock.calls[1][1].get('scan').name).toBe('card.jpg');
   expect(window.location.pathname).toBe('/recipe/99');
+});
+
+// ---- À la carte | Family Style ----
+
+function renderSignedIn(list, user) {
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: list });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    if (url === '/api/family/boxes') return Promise.resolve({ data: [{ id: 1, username: 'me', name: 'me', recipe_count: 0, is_me: true }] });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  axios.patch.mockResolvedValue({ data: { prefs: {} } });
+  let current = user;
+  const updateUser = vi.fn((next) => { current = typeof next === 'function' ? next(current) : next; });
+  view = mount(<AuthContext.Provider value={{ user, logout: vi.fn(), updateUser }}><App /></AuthContext.Provider>);
+  return { updateUser, latest: () => current };
+}
+const headerSwitch = () => view.container.querySelector('.view-switch-header');
+const switchTo = (label) => click(byText(headerSwitch(), 'button', label));
+
+test('the header switch moves between the two views and saves the choice with your account', async () => {
+  window.history.replaceState(null, '', '/all');
+  const { updateUser, latest } = renderSignedIn(recipes, { id: 1, username: 'me', name: 'me', prefs: {} });
+  await flush();
+  expect(byText(headerSwitch(), 'button', 'À la carte').getAttribute('aria-pressed')).toBe('true');
+
+  switchTo('Family Style');
+  await flush();
+  expect(window.location.pathname).toBe('/family');
+  expect(axios.patch).toHaveBeenCalledWith('/api/auth/prefs', { ui: 'family' });
+  expect(updateUser).toHaveBeenCalled();
+  expect(latest().prefs).toEqual({ ui: 'family' });
+  expect(byText(headerSwitch(), 'button', 'Family Style').getAttribute('aria-pressed')).toBe('true');
+  expect(view.container.querySelector('.app-container').classList.contains('app-container-family')).toBe(true);
+
+  switchTo('À la carte');
+  await flush();
+  expect(window.location.pathname).toBe('/');
+  expect(axios.patch).toHaveBeenLastCalledWith('/api/auth/prefs', { ui: 'alacarte' });
+});
+
+test('the front page opens Family Style for someone who chose it', async () => {
+  window.history.replaceState(null, '', '/');
+  renderSignedIn(recipes, { id: 1, username: 'me', name: 'me', prefs: { ui: 'family' } });
+  await flush();
+  expect(window.location.pathname).toBe('/family');
+});
+
+test('before anyone chooses, the front page opens Family Style only once there are family recipes', async () => {
+  window.history.replaceState(null, '', '/');
+  renderSignedIn(recipes, { id: 1, username: 'me', name: 'me', prefs: {} });
+  await flush();
+  expect(window.location.pathname).toBe('/');
+  view.unmount();
+
+  window.history.replaceState(null, '', '/');
+  renderSignedIn(recipes.map((r) => (r.id === 3 ? { ...r, is_family: true, owner_id: 1 } : r)), { id: 1, username: 'me', name: 'me', prefs: {} });
+  await flush();
+  expect(window.location.pathname).toBe('/family');
+});
+
+test('someone who chose À la carte stays there, and a deep link is never redirected', async () => {
+  const family = recipes.map((r) => ({ ...r, is_family: true, owner_id: 1 }));
+  window.history.replaceState(null, '', '/');
+  renderSignedIn(family, { id: 1, username: 'me', name: 'me', prefs: { ui: 'alacarte' } });
+  await flush();
+  expect(window.location.pathname).toBe('/');
+  view.unmount();
+
+  window.history.replaceState(null, '', '/category/2');
+  renderSignedIn(family, { id: 1, username: 'me', name: 'me', prefs: { ui: 'family' } });
+  await flush();
+  expect(window.location.pathname).toBe('/category/2');
+});
+
+test('in Family Style the title goes to the boxes, and adding a recipe starts on the family card', async () => {
+  window.history.replaceState(null, '', '/family');
+  renderSignedIn(recipes, { id: 1, username: 'me', name: 'me', prefs: { ui: 'family' } });
+  await flush();
+  click(view.container.querySelector('.app-title'));
+  expect(window.location.pathname).toBe('/family');
+  click(byText(view.container, 'button', '+ Add recipe'));
+  await flush();
+  expect(window.location.pathname).toBe('/add');
+  expect(view.container.querySelector('form.recipe-detail h2').textContent).toBe('Add a family recipe card');
 });
