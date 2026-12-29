@@ -10,6 +10,7 @@ const { activityFilter, HIDDEN_NAME } = require('./visibility');
 const OWNER_JOIN = 'LEFT JOIN users ou ON ou.id = r.owner_id';
 const recipeExtrasSql = (userId) => `
   ou.username AS owner_username,
+  COALESCE(ou.display_name, ou.username) AS owner_name,
   (SELECT ROUND(AVG(value), 2) FROM ratings WHERE recipe_id = r.id) AS rating_avg,
   (SELECT COUNT(*) FROM ratings WHERE recipe_id = r.id) AS rating_count,
   (SELECT value FROM ratings WHERE recipe_id = r.id AND user_id = ${Number(userId)}) AS my_rating,
@@ -27,12 +28,12 @@ const recipeExtrasSql = (userId) => `
 // visibility.js) are replaced, so the list still matches the count.
 async function attachFavoriters(db, recipe, viewer) {
   const rows = await db.all(
-    `SELECT f.user_id, u.username FROM recipe_favorites f JOIN users u ON u.id = f.user_id
+    `SELECT f.user_id, COALESCE(u.display_name, u.username) AS name FROM recipe_favorites f JOIN users u ON u.id = f.user_id
      WHERE f.recipe_id = ? AND u.username IS NOT NULL ORDER BY f.created_at, u.username`,
     [recipe.id]
   );
   const canSee = await activityFilter(db, viewer);
-  recipe.favorited_by = rows.map((r) => (canSee(r.user_id) ? r.username : HIDDEN_NAME));
+  recipe.favorited_by = rows.map((r) => (canSee(r.user_id) ? r.name : HIDDEN_NAME));
   return recipe;
 }
 
@@ -73,6 +74,7 @@ function shapeRecipe(recipe, user) {
   delete recipe.rating;
   delete recipe.notes;
   recipe.can_edit = canModifyRecipe(user, recipe);
+  recipe.is_family = Boolean(recipe.is_family);
   return recipe;
 }
 
@@ -82,6 +84,23 @@ const MAX_COMMENT_LENGTH = 5000;
 const MAX_ITEMS = 300;
 const MAX_TAGS = 30;
 const MAX_IMAGE_CREDIT_LENGTH = 300;
+
+// How a family recipe's index card is written. null = the default (typewriter).
+const CARD_STYLES = ['typewriter', 'courier', 'script', 'script-neat'];
+
+function cleanFamilyFlag(value) {
+  if (value === undefined) return undefined;
+  if (value === true || value === 1 || value === '1' || value === 'true') return 1;
+  if (value === false || value === 0 || value === '0' || value === 'false' || value === null) return 0;
+  throw new HttpError(400, 'is_family must be true or false');
+}
+
+function cleanCardStyle(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (!CARD_STYLES.includes(value)) throw new HttpError(400, `The card style must be one of: ${CARD_STYLES.join(', ')}`);
+  return value;
+}
 
 // column -> max length. Everything here is optional text.
 const TEXT_FIELDS = {
@@ -170,6 +189,10 @@ async function readRecipeFields(db, body, { requireTitle }) {
   }
   const category = await cleanCategory(db, body.category_id);
   if (category !== undefined) fields.category_id = category;
+  const isFamily = cleanFamilyFlag(body.is_family);
+  if (isFamily !== undefined) fields.is_family = isFamily;
+  const cardStyle = cleanCardStyle(body.card_style);
+  if (cardStyle !== undefined) fields.card_style = cardStyle;
   return {
     fields,
     ingredients: cleanItems('Ingredients', body.ingredients),
@@ -218,6 +241,6 @@ const likePattern = (q) => `%${String(q).replace(/[\\%_]/g, '\\$&')}%`;
 
 module.exports = {
   OWNER_JOIN, recipeExtrasSql, attachDetails, attachFavoriters, shapeRecipe,
-  MAX_COMMENT_LENGTH, MAX_IMAGE_CREDIT_LENGTH, TEXT_FIELDS, isWebUrl, readRecipeFields, validateRating, parseTags,
+  MAX_COMMENT_LENGTH, MAX_IMAGE_CREDIT_LENGTH, TEXT_FIELDS, CARD_STYLES, cleanFamilyFlag, isWebUrl, readRecipeFields, validateRating, parseTags,
   insertItems, replaceItems, setRecipeTags, likePattern,
 };

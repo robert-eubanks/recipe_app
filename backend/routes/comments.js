@@ -13,6 +13,7 @@ function createCommentsRouter({ db }) {
     recipe_id: row.recipe_id,
     user_id: row.user_id,
     username: row.username,
+    name: row.display_name || row.username,
     body: row.body,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -21,7 +22,7 @@ function createCommentsRouter({ db }) {
     can_delete: row.user_id === user.id || isAdmin(user),
   });
 
-  const COMMENT_SELECT = 'SELECT c.*, u.username FROM comments c JOIN users u ON u.id = c.user_id';
+  const COMMENT_SELECT = 'SELECT c.*, u.username, u.display_name FROM comments c JOIN users u ON u.id = c.user_id';
 
   function commentText(body) {
     const text = typeof body === 'string' ? body.trim() : '';

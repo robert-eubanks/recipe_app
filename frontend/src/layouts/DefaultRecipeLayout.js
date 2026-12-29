@@ -39,7 +39,7 @@ function DefaultRecipeLayout({ recipe, onRatingChange }) {
           <h1 className="recipe-display-title">{recipe.title}</h1>
           {recipe.subtitle && <p className="recipe-display-subtitle">{recipe.subtitle}</p>}
           {recipe.author && <p className="recipe-display-byline">By {recipe.author}</p>}
-          {recipe.owner_username && <p className="recipe-display-byline recipe-display-added-by">Added by {recipe.owner_username}</p>}
+          {recipe.owner_username && <p className="recipe-display-byline recipe-display-added-by">Added by {recipe.owner_name || recipe.owner_username}</p>}
           {recipe.updated_at && (
             <p className="recipe-display-updated">
               Updated {formatTimestampDay(recipe.updated_at)}

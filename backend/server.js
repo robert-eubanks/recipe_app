@@ -18,6 +18,7 @@ const { createShoppingRouter } = require('./routes/shopping');
 const { createMenusRouter } = require('./routes/menus');
 const { createCategoriesRouter } = require('./routes/categories');
 const { createImportRouter, MAX_IMPORT_FILE_MB } = require('./routes/import');
+const { createFamilyRouter } = require('./routes/family');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -100,6 +101,7 @@ app.use('/api', createShoppingRouter(routerDeps));
 app.use('/api', createMenusRouter(routerDeps));
 app.use('/api', createCategoriesRouter(routerDeps));
 app.use('/api', createImportRouter(routerDeps));
+app.use('/api', createFamilyRouter(routerDeps));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Pages like /accept-invite, /reset-password and /recipe/12 are handled by the

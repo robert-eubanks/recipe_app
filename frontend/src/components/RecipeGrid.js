@@ -4,8 +4,9 @@ import { formatDay } from '../utils/dates';
 // Card grid: photo (or a "Food" placeholder until a default image exists),
 // title, category, when it was last cooked, and its rating.
 // With `selected` (a Set of ids), each card is a checkbox instead of a link,
-// for picking several recipes at once (see BulkMadeBar).
-function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found', selected = null, onToggleSelected }) {
+// for picking several recipes at once (see BulkMadeBar). `isSelectable` can
+// leave some cards out of the picking (shown dimmed, not tickable).
+function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found', selected = null, onToggleSelected, isSelectable }) {
   if (recipes.length === 0) {
     return <div className="recipe-grid-empty">{emptyMessage}</div>;
   }
@@ -14,7 +15,7 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
     <ul className="recipe-grid">
       {recipes.map((recipe) => (
         <li key={recipe.id}>
-          <CardShell recipe={recipe} onSelectRecipe={onSelectRecipe} selected={selected} onToggleSelected={onToggleSelected}>
+          <CardShell recipe={recipe} onSelectRecipe={onSelectRecipe} selected={selected} onToggleSelected={onToggleSelected} isSelectable={isSelectable}>
             <div className="recipe-card-image">
               {recipe.image_path ? (
                 <img src={recipe.image_path} alt="" loading="lazy" />
@@ -23,7 +24,10 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
               )}
             </div>
             <div className="recipe-card-title">{recipe.title}</div>
-            <div className="recipe-card-category">{recipe.category_name || 'Uncategorized'}</div>
+            <div className="recipe-card-category">
+              {recipe.category_name || 'Uncategorized'}
+              {recipe.is_family && <span className="recipe-card-family"> · Family</span>}
+            </div>
             {recipe.cook_count > 0 && recipe.last_cooked_on && (
               <div className="recipe-card-cooked">
                 Cooked {recipe.cook_count === 1 ? 'once' : `${recipe.cook_count}×`} · last {formatDay(recipe.last_cooked_on)}
@@ -45,7 +49,14 @@ function RecipeGrid({ recipes, onSelectRecipe, emptyMessage = 'No recipes found'
   );
 }
 
-function CardShell({ recipe, onSelectRecipe, selected, onToggleSelected, children }) {
+function CardShell({ recipe, onSelectRecipe, selected, onToggleSelected, isSelectable, children }) {
+  if (selected && isSelectable && !isSelectable(recipe)) {
+    return (
+      <div className="recipe-card recipe-card-unselectable" title="Only the person who added this recipe can move it">
+        {children}
+      </div>
+    );
+  }
   if (!selected) {
     return (
       <button type="button" className="recipe-card" data-recipe-id={recipe.id} onClick={() => onSelectRecipe(recipe)}>

@@ -54,7 +54,7 @@ function Comment({ comment, onChanged, onDeleted }) {
   return (
     <li className="comment">
       <div className="comment-head">
-        <strong className="comment-author">{comment.username}</strong>
+        <strong className="comment-author">{comment.name || comment.username}</strong>
         <span className="comment-date">
           {when(comment.created_at)}{comment.edited ? ' (edited)' : ''}
         </span>

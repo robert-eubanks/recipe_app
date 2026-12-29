@@ -15,12 +15,14 @@ import ImportRecipe from './components/ImportRecipe';
 import SearchBar from './components/SearchBar';
 import CookedFilter from './components/CookedFilter';
 import BulkMadeBar from './components/BulkMadeBar';
+import FamilyBulkBar from './components/FamilyBulkBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
 import Profile from './components/Profile';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
+import { isFamilyRecipe, readFamilyOnly, saveFamilyOnly, hiddenByFamilyMessage } from './utils/familyFilter';
 import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
 import { groupByLetter } from './utils/indexing';
 import { useScrollMemory } from './hooks/useScrollMemory';
@@ -119,7 +121,9 @@ function App() {
   const [cookedFilter, setCookedFilter] = useState(readCookedFilter);
   const [accountOpen, setAccountOpen] = useState(false);
   const [navList, setNavList] = useState(readNavList);
-  const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while marking several as made
+  const [familyOnly, setFamilyOnly] = useState(readFamilyOnly);
+  const [bulkSelected, setBulkSelected] = useState(null); // Set of ids while picking several recipes
+  const [bulkMode, setBulkMode] = useState(null); // 'made' | 'family' while picking
   const [bulkNotice, setBulkNotice] = useState(null);
   const [savedNotice, setSavedNotice] = useState(null); // { url, text }: shown only on the recipe just saved
   const accountRef = useRef(null);
@@ -145,8 +149,9 @@ function App() {
   // what it shows starts over.
   useEffect(() => {
     setBulkSelected(null);
+    setBulkMode(null);
     setBulkNotice(null);
-  }, [route.url, cookedFilter]);
+  }, [route.url, cookedFilter, familyOnly]);
 
   // A save button is usually at the bottom of a long form, so bring a new error into view.
   useEffect(() => {
@@ -225,7 +230,14 @@ function App() {
     setCookedFilter(value);
     saveCookedFilter(value);
   };
-  const matchesFilter = COOKED_FILTERS[cookedFilter].matches;
+  const toggleFamilyOnly = () => {
+    setFamilyOnly((on) => {
+      saveFamilyOnly(!on);
+      return !on;
+    });
+  };
+  const matchesCooked = COOKED_FILTERS[cookedFilter].matches;
+  const matchesFilter = (r) => matchesCooked(r) && (!familyOnly || isFamilyRecipe(r));
 
   const loadRecipes = async () => {
     try {
@@ -464,10 +476,30 @@ function App() {
       setRecipes((prev) => prev.map(apply));
       setSearchResults((prev) => (prev ? prev.map(apply) : prev));
       setBulkSelected(null);
+      setBulkMode(null);
       setBulkNotice(`Marked ${ids.length === 1 ? '1 recipe' : `${ids.length} recipes`} "We've made this".`);
       setError(null);
     } catch (err) {
       setError(describeError(err, "Couldn't mark those recipes"));
+      console.error(err);
+    }
+  };
+
+  // Moves the picked recipes into or out of Family in one go.
+  const handleBulkFamily = async (ids, isFamily) => {
+    try {
+      await axios.post('/api/recipes/bulk-family', { ids, is_family: isFamily });
+      const picked = new Set(ids);
+      const apply = (r) => (picked.has(r.id) ? { ...r, is_family: isFamily } : r);
+      setRecipes((prev) => prev.map(apply));
+      setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+      setBulkSelected(null);
+      setBulkMode(null);
+      const n = ids.length === 1 ? '1 recipe' : `${ids.length} recipes`;
+      setBulkNotice(isFamily ? `Moved ${n} to Family.` : `Took ${n} out of Family.`);
+      setError(null);
+    } catch (err) {
+      setError(describeError(err, "Couldn't move those recipes"));
       console.error(err);
     }
   };
@@ -568,7 +600,10 @@ function App() {
     const filtered = (list, emptyMessage) => {
       const shown = list.filter(matchesFilter);
       const hidAll = shown.length === 0 && list.length > 0;
-      return { shown, emptyMessage: hidAll ? hiddenByFilterMessage(cookedFilter, list.length) : emptyMessage };
+      if (!hidAll) return { shown, emptyMessage };
+      // Say which filter is hiding them: Family only, if the cooked choice alone would show some.
+      const familyHidAll = familyOnly && list.some(matchesCooked);
+      return { shown, emptyMessage: familyHidAll ? hiddenByFamilyMessage(list.length) : hiddenByFilterMessage(cookedFilter, list.length) };
     };
 
     if (route.name === 'search') {
@@ -921,6 +956,7 @@ function App() {
               <div className="browse-header">
                 <h2 className="browse-heading">Index</h2>
                 <CookedFilter value={cookedFilter} onChange={changeCookedFilter} />
+                <FamilyOnlyToggle on={familyOnly} onToggle={toggleFamilyOnly} />
               </div>
               <RecipeIndex recipes={recipes.filter(matchesFilter)} categories={categories} onSelectRecipe={handleSelectRecipe} />
             </section>
@@ -930,6 +966,7 @@ function App() {
                 <h2 className="browse-heading">{heading}</h2>
                 <div className="browse-controls">
                   {filterable && <CookedFilter value={cookedFilter} onChange={changeCookedFilter} />}
+                  {filterable && <FamilyOnlyToggle on={familyOnly} onToggle={toggleFamilyOnly} />}
                   {sortable && gridRecipes.length > 1 && (
                     <label className="sort-control">
                       Sort by{' '}
@@ -940,24 +977,38 @@ function App() {
                   )}
                 </div>
               </div>
-              {/* Only offered where something here isn't marked cooked yet. */}
-              {(bulkSelected || bulkNotice || gridRecipes.some((r) => !hasBeenCooked(r))) && (
-                <BulkMadeBar
-                  shown={gridRecipes}
-                  selected={bulkSelected}
-                  onStart={() => { setBulkNotice(null); setBulkSelected(new Set()); }}
-                  onChange={setBulkSelected}
-                  onCancel={() => setBulkSelected(null)}
-                  onMark={handleBulkMade}
-                  notice={bulkNotice}
-                />
-              )}
+              <div className="bulk-bars">
+                {/* Only offered where something here isn't marked cooked yet. */}
+                {bulkMode !== 'family' && (bulkSelected || bulkNotice || gridRecipes.some((r) => !hasBeenCooked(r))) && (
+                  <BulkMadeBar
+                    shown={gridRecipes}
+                    selected={bulkMode === 'made' ? bulkSelected : null}
+                    onStart={() => { setBulkNotice(null); setBulkMode('made'); setBulkSelected(new Set()); }}
+                    onChange={setBulkSelected}
+                    onCancel={() => { setBulkSelected(null); setBulkMode(null); }}
+                    onMark={handleBulkMade}
+                    notice={bulkMode === null ? bulkNotice : null}
+                  />
+                )}
+                {/* Only offered where some of these recipes are yours to move. */}
+                {bulkMode !== 'made' && gridRecipes.some((r) => r.can_edit) && (
+                  <FamilyBulkBar
+                    selectable={gridRecipes.filter((r) => r.can_edit)}
+                    selected={bulkMode === 'family' ? bulkSelected : null}
+                    onStart={() => { setBulkNotice(null); setBulkMode('family'); setBulkSelected(new Set()); }}
+                    onChange={setBulkSelected}
+                    onCancel={() => { setBulkSelected(null); setBulkMode(null); }}
+                    onMove={handleBulkFamily}
+                  />
+                )}
+              </div>
               <RecipeGrid
                 recipes={gridRecipes}
                 onSelectRecipe={handleSelectRecipe}
                 emptyMessage={emptyMessage}
                 selected={bulkSelected}
                 onToggleSelected={toggleBulkPick}
+                isSelectable={bulkMode === 'family' ? (r) => r.can_edit : undefined}
               />
               {footer}
             </section>
@@ -965,6 +1016,15 @@ function App() {
         </main>
       </div>
     </div>
+  );
+}
+
+// "Family only" next to the Cooked filter: narrows the list to family recipes.
+function FamilyOnlyToggle({ on, onToggle }) {
+  return (
+    <button type="button" className={`cooked-filter-option family-only-toggle ${on ? 'active' : ''}`} aria-pressed={on} onClick={onToggle}>
+      Family only
+    </button>
   );
 }
 

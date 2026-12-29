@@ -742,3 +742,60 @@ test('Escape closes the account menu and returns to its button', async () => {
   expect(view.container.querySelector('.header-menu-popup')).toBeNull();
   expect(document.activeElement).toBe(button);
 });
+
+// ---- Family ----
+
+function renderWith(list) {
+  axios.get.mockImplementation((url) => {
+    if (url === '/api/recipes') return Promise.resolve({ data: list });
+    if (url === '/api/categories') return Promise.resolve({ data: categories });
+    return Promise.resolve({ data: { entries: [], total: 0, page: 1, limit: 5, pages: 0 } });
+  });
+  view = mount(<App />);
+  return flush();
+}
+
+test('"Family only" narrows a list to family recipes, is remembered, and says why a list is empty', async () => {
+  const list = recipes.map((r) => ({ ...r, is_family: [2, 4].includes(r.id) }));
+  window.history.replaceState(null, '', '/category/2');
+  await renderWith(list);
+  const toggle = () => view.container.querySelector('.family-only-toggle');
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  expect(cardTitles()).toHaveLength(6);
+  expect(view.container.querySelectorAll('.recipe-card-family')).toHaveLength(2);
+
+  click(toggle());
+  expect(cardTitles()).toEqual(['Recipe 2', 'Recipe 4']);
+  expect(localStorage.getItem('recipe-family-only')).toBe('1');
+
+  window.history.replaceState(null, '', '/category/1');
+  view.unmount();
+  await renderWith(list);
+  expect(toggle().getAttribute('aria-pressed')).toBe('true');
+  expect(view.container.querySelector('.recipe-grid-empty').textContent).toMatch(/Turn off "Family only"/);
+});
+
+test('Move to Family ticks only your own recipes and moves them in one request', async () => {
+  const list = recipes.map((r) => ({ ...r, can_edit: r.id !== 4, is_family: false }));
+  window.history.replaceState(null, '', '/category/2');
+  await renderWith(list);
+  click(byText(view.container, 'button', 'Move to Family…'));
+  expect(view.container.querySelectorAll('.recipe-card-check')).toHaveLength(5);
+  expect(view.container.querySelectorAll('.recipe-card-unselectable')).toHaveLength(1);
+  expect(view.container.querySelector('.bulk-made-start')).toBeNull(); // one kind of picking at a time
+
+  click(byText(view.container, 'button', 'Select all 5'));
+  axios.post.mockResolvedValue({ data: { updated: 5, is_family: true } });
+  click(byText(view.container, 'button', 'Move 5 recipes to Family'));
+  await flush();
+  expect(axios.post).toHaveBeenCalledWith('/api/recipes/bulk-family', { ids: [10, 12, 2, 6, 8], is_family: true });
+  expect(view.container.querySelectorAll('.recipe-card-check')).toHaveLength(0);
+  expect(view.container.querySelectorAll('.recipe-card-family')).toHaveLength(5);
+  expect(view.container.querySelector('.bulk-made-notice').textContent).toBe('Moved 5 recipes to Family.');
+});
+
+test('Move to Family is not offered on a list of other people\'s recipes', async () => {
+  window.history.replaceState(null, '', '/category/2');
+  await renderWith(recipes.map((r) => ({ ...r, can_edit: false })));
+  expect(view.container.querySelector('.bulk-family-start')).toBeNull();
+});

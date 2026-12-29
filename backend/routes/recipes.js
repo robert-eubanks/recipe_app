@@ -5,7 +5,7 @@ const multer = require('multer');
 const { saveResizedPhoto, UnreadableImageError } = require('../image-helpers');
 const { safeGet, BlockedUrlError } = require('../safe-fetch');
 const { HttpError, asyncHandler } = require('../errors');
-const { requireRecipeEditor } = require('../permissions');
+const { requireRecipeEditor, canModifyRecipe } = require('../permissions');
 const svc = require('../recipe-service');
 
 const MAX_PHOTO_MB = 25;
@@ -53,14 +53,23 @@ function createRecipesRouter({ db, uploadsDir }) {
   const COOK_TOTALS_SQL = `(SELECT COUNT(*) FROM cook_log cl WHERE cl.recipe_id = r.id) AS cook_count,
         (SELECT MAX(cl.cooked_on) FROM cook_log cl WHERE cl.recipe_id = r.id) AS last_cooked_on`;
 
+  // ?family=1 (or 0) narrows to family (or other) recipes. With no parameter
+  // every recipe is returned, as before; the iPhone app relies on that.
   router.get('/recipes', asyncHandler(async (req, res) => {
+    const where = [];
+    const params = [];
+    if (req.query.family !== undefined) {
+      where.push('r.is_family = ?');
+      params.push(svc.cleanFamilyFlag(String(req.query.family)));
+    }
     const recipes = await db.all(`
       SELECT r.*, c.name as category_name, ${COOK_TOTALS_SQL}, ${svc.recipeExtrasSql(req.user.id)}
       FROM recipes r
       LEFT JOIN categories c ON r.category_id = c.id
       ${svc.OWNER_JOIN}
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY r.title
-    `);
+    `, params);
     await svc.attachDetails(db, recipes);
     res.json(recipes.map((r) => svc.shapeRecipe(r, req.user)));
   }));
@@ -239,10 +248,39 @@ function createRecipesRouter({ db, uploadsDir }) {
   }));
 
   router.delete('/recipes/:id', requireEditor, asyncHandler(async (req, res) => {
-    const existing = await db.get('SELECT image_path FROM recipes WHERE id = ?', [req.recipe.id]);
+    const existing = await db.get('SELECT image_path, card_scan_path FROM recipes WHERE id = ?', [req.recipe.id]);
     await db.run('DELETE FROM recipes WHERE id = ?', [req.recipe.id]);
-    if (existing) unlinkPhoto(existing.image_path);
+    if (existing) {
+      unlinkPhoto(existing.image_path);
+      unlinkPhoto(existing.card_scan_path);
+    }
     res.json({ message: 'Recipe deleted' });
+  }));
+
+  // Marks many recipes as family recipes (or not) at once. All or nothing: if
+  // any of them is missing or not yours to change, none are changed.
+  const MAX_BULK = 500;
+  router.post('/recipes/bulk-family', asyncHandler(async (req, res) => {
+    const { ids, is_family: rawFlag } = req.body || {};
+    if (typeof rawFlag !== 'boolean') throw new HttpError(400, 'is_family must be true or false');
+    if (!Array.isArray(ids) || ids.length === 0) throw new HttpError(400, 'Choose at least one recipe');
+    if (ids.length > MAX_BULK) throw new HttpError(400, `Choose at most ${MAX_BULK} recipes at a time`);
+    if (!ids.every((id) => Number.isInteger(id) && id > 0)) throw new HttpError(400, 'Each recipe id must be a whole number');
+    const unique = [...new Set(ids)];
+
+    const updated = await db.transaction(async (tx) => {
+      const rows = await tx.all(`SELECT id, owner_id FROM recipes WHERE id IN (${unique.map(() => '?').join(',')})`, unique);
+      if (rows.length !== unique.length) throw new HttpError(404, 'Some of those recipes no longer exist');
+      if (!rows.every((r) => canModifyRecipe(req.user, r))) {
+        throw new HttpError(403, 'You can only move recipes you added. Ask an administrator if one needs moving.');
+      }
+      const result = await tx.run(
+        `UPDATE recipes SET is_family = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${unique.map(() => '?').join(',')})`,
+        [rawFlag ? 1 : 0, ...unique]
+      );
+      return result.changes;
+    });
+    res.json({ updated, is_family: rawFlag });
   }));
 
   // ---- photos ----
@@ -268,6 +306,36 @@ function createRecipesRouter({ db, uploadsDir }) {
     const result = await applyRecipePhoto(req.recipe.id, `/uploads/${filename}`, req.body.image_credit);
     if (!result) throw new HttpError(404, 'Recipe not found');
     res.json(result);
+  }));
+
+  // A scan or photo of the original handwritten card, shown on the back of the
+  // family index card. Kept separately from the recipe's main photo.
+  router.post('/recipes/:id/card-scan', requireEditor, upload.single('scan'), asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(400, 'No scan file provided');
+    let filename;
+    try {
+      filename = await saveResizedPhoto(req.file.buffer, uploadsDir, req.recipe.id);
+    } catch (e) {
+      if (e instanceof UnreadableImageError) throw new HttpError(400, e.message);
+      throw e;
+    }
+    const scanPath = `/uploads/${filename}`;
+    const existing = await db.get('SELECT card_scan_path FROM recipes WHERE id = ?', [req.recipe.id]);
+    try {
+      await db.run('UPDATE recipes SET card_scan_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [scanPath, req.recipe.id]);
+    } catch (err) {
+      unlinkPhoto(scanPath);
+      throw err;
+    }
+    if (existing) unlinkPhoto(existing.card_scan_path);
+    res.json({ card_scan_path: scanPath });
+  }));
+
+  router.delete('/recipes/:id/card-scan', requireEditor, asyncHandler(async (req, res) => {
+    const existing = await db.get('SELECT card_scan_path FROM recipes WHERE id = ?', [req.recipe.id]);
+    await db.run('UPDATE recipes SET card_scan_path = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [req.recipe.id]);
+    if (existing) unlinkPhoto(existing.card_scan_path);
+    res.json({ card_scan_path: null });
   }));
 
   // Attach a photo to a recipe by fetching it from a URL (used by imports)
