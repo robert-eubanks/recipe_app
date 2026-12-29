@@ -4,7 +4,8 @@ import PasswordField from './auth/PasswordField';
 import { PASSWORD_HINT } from './auth/AcceptInvite';
 import { serverMessage } from '../utils/errors';
 
-function ChangePassword({ onDone }) {
+// `embedded` shows it as a section of the Profile page instead of a page of its own.
+function ChangePassword({ onDone, embedded = false }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -34,14 +35,16 @@ function ChangePassword({ onDone }) {
     }
   };
 
+  const Wrapper = embedded ? 'section' : 'div';
+  const Heading = embedded ? 'h3' : 'h2';
   return (
-    <div className="recipe-detail account-panel">
-      <h2>Change password</h2>
+    <Wrapper className={embedded ? 'profile-section' : 'recipe-detail account-panel'} aria-labelledby="change-password-heading">
+      <Heading id="change-password-heading">Change password</Heading>
       {saved ? (
         <>
           <p className="auth-notice" role="status">Your password was updated. Other devices have been signed out.</p>
           <div className="form-actions">
-            <button type="button" className="btn btn-primary" onClick={onDone}>Done</button>
+            <button type="button" className="btn btn-primary" onClick={embedded ? () => setSaved(false) : onDone}>Done</button>
           </div>
         </>
       ) : (
@@ -54,11 +57,11 @@ function ChangePassword({ onDone }) {
             <button type="submit" className="btn btn-primary" disabled={saving || !current || !next || !confirm}>
               {saving ? 'Saving…' : 'Change password'}
             </button>
-            <button type="button" className="btn btn-secondary" onClick={onDone}>Cancel</button>
+            {!embedded && <button type="button" className="btn btn-secondary" onClick={onDone}>Cancel</button>}
           </div>
         </form>
       )}
-    </div>
+    </Wrapper>
   );
 }
 

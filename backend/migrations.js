@@ -298,11 +298,20 @@ const v8 = async (conn) => {
     )`);
 };
 
+// v9: profiles. A display name shown in place of the username where people see
+// each other (null = use the username), and per-person preferences as JSON
+// (such as which UI they last chose).
+const v9 = async (conn) => {
+  await addColumn(conn, 'users', 'display_name TEXT');
+  await addColumn(conn, 'users', 'prefs TEXT');
+};
+
 const MIGRATIONS = [
   { version: 1, up: v1 }, { version: 2, up: v2 }, { version: 3, up: v3 }, { version: 4, up: v4 }, { version: 5, up: v5 },
   { version: 6, up: v6 },
   { version: 7, up: v7 },
   { version: 8, up: v8 },
+  { version: 9, up: v9 },
 ];
 
 module.exports = { MIGRATIONS };

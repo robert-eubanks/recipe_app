@@ -58,7 +58,9 @@ test('accepting the invitation validates username and password, then signs in', 
 
   const ok = await admin.post('/api/auth/accept-invite', { token, username: 'owner', password: STRONG });
   assert.strictEqual(ok.status, 201);
-  assert.deepStrictEqual({ ...ok.body.user, id: undefined }, { id: undefined, email: ADMIN_EMAIL, username: 'owner', role: 'admin' });
+  assert.deepStrictEqual({ ...ok.body.user, id: undefined }, {
+    id: undefined, email: ADMIN_EMAIL, username: 'owner', display_name: null, name: 'owner', role: 'admin', prefs: {},
+  });
   assert.match(admin.cookie, /^recipe_session=/);
   assert.strictEqual((await admin.get('/api/auth/me')).body.user.username, 'owner');
   assert.strictEqual((await admin.get('/api/recipes')).status, 200);

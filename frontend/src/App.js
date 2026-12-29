@@ -17,7 +17,7 @@ import CookedFilter from './components/CookedFilter';
 import BulkMadeBar from './components/BulkMadeBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
-import ChangePassword from './components/ChangePassword';
+import Profile from './components/Profile';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
@@ -641,7 +641,7 @@ function App() {
     search: `Search: ${route.q}`,
     add: 'Add a recipe',
     import: 'Import a recipe',
-    password: 'Change password',
+    profile: 'Profile',
     people: 'Manage people',
     cooking: 'My cooking',
     menu: 'This week',
@@ -704,12 +704,12 @@ function App() {
           <button
             type="button"
             className="user-button"
-            aria-label={`Account menu for ${user?.username}`}
+            aria-label={`Account menu for ${user?.name || user?.username}`}
             aria-haspopup="menu"
             aria-expanded={accountOpen}
             onClick={() => setAccountOpen((open) => !open)}
           >
-            <span aria-hidden="true">👤</span> <span className="user-button-name">{user?.username}</span>
+            <span aria-hidden="true">👤</span> <span className="user-button-name">{user?.name || user?.username}</span>
           </button>
           {accountOpen && (
             <div className="header-menu-popup" role="menu">
@@ -718,7 +718,7 @@ function App() {
               {isAdmin && (
                 <button type="button" role="menuitem" onClick={() => go(paths.people())}>Manage people</button>
               )}
-              <button type="button" role="menuitem" onClick={() => go(paths.password())}>Change password</button>
+              <button type="button" role="menuitem" onClick={() => go(paths.profile())}>Profile</button>
               <button type="button" role="menuitem" onClick={() => { if (confirmLeave()) logout(); }}>Log out</button>
             </div>
           )}
@@ -841,8 +841,8 @@ function App() {
           {error && <div className="error-message" role="alert" ref={errorRef}>{error}</div>}
           {loading && <div className="loading">Loading...</div>}
 
-          {screen === 'password' ? (
-            <ChangePassword onDone={goBack} />
+          {screen === 'profile' ? (
+            <Profile onDone={goBack} />
           ) : screen === 'people' ? (
             <AdminPanel currentUserId={user?.id} onDone={goBack} />
           ) : screen === 'import' ? (

@@ -225,6 +225,52 @@ function createAuthRouter({ db, mailer, config }) {
     }
   });
 
+  // ---- your profile: username and display name ----
+
+  router.patch('/profile', requireUser, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const updates = {};
+
+      if ('username' in body) {
+        const username = typeof body.username === 'string' ? body.username.trim() : body.username;
+        const usernameError = svc.validateUsername(username, req.user.role);
+        if (usernameError) return res.status(400).json({ error: usernameError });
+        if (username !== req.user.username) {
+          if (await db.get('SELECT 1 FROM users WHERE username = ? AND id != ?', [username, req.user.id])) {
+            return res.status(409).json({ error: 'That username is taken. Choose another.' });
+          }
+          updates.username = username;
+        }
+      }
+
+      if ('display_name' in body) {
+        const [displayName, nameError] = svc.cleanDisplayName(body.display_name);
+        if (nameError) return res.status(400).json({ error: nameError });
+        updates.display_name = displayName;
+      }
+
+      const columns = Object.keys(updates);
+      if (columns.length) {
+        try {
+          await db.run(
+            `UPDATE users SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
+            [...columns.map((c) => updates[c]), req.user.id]
+          );
+        } catch (err) {
+          if (/UNIQUE constraint failed: users.username/.test(err.message)) {
+            return res.status(409).json({ error: 'That username is taken. Choose another.' });
+          }
+          throw err;
+        }
+      }
+      const fresh = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+      res.json({ user: svc.publicUser(fresh) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ---- changing your own password ----
 
   router.post('/change-password', requireUser, async (req, res, next) => {

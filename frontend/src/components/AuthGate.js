@@ -5,8 +5,9 @@ import ForgotPassword from './auth/ForgotPassword';
 import AcceptInvite from './auth/AcceptInvite';
 import ResetPassword from './auth/ResetPassword';
 
-// What the rest of the app can read: who is signed in, and how to sign out.
-export const AuthContext = React.createContext({ user: null, logout: null });
+// What the rest of the app can read: who is signed in, how to sign out, and how
+// to replace the signed-in user after they change their profile.
+export const AuthContext = React.createContext({ user: null, logout: null, updateUser: null });
 
 // Pages reached from emailed links are plain URLs handled here (no router library).
 function readSpecialPage() {
@@ -113,7 +114,7 @@ function AuthGate({ children }) {
     return <LoginForm notice={notice} onSignedIn={(u) => { setNotice(null); setUser(u); }} onForgot={() => setScreen('forgot')} />;
   }
 
-  return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, logout, updateUser: setUser }}>{children}</AuthContext.Provider>;
 }
 
 export default AuthGate;
