@@ -13,7 +13,8 @@ test('every path we build is understood when it comes back in', () => {
   expect(parseRoute(paths.namedMenu(7))).toEqual({ name: 'named-menu', menuId: 7 });
   expect(parseRoute(paths.shopping())).toEqual({ name: 'shopping' });
   expect(parseRoute('/import')).toEqual({ name: 'import' });
-  expect(parseRoute('/account/password')).toEqual({ name: 'password' });
+  expect(parseRoute('/account/profile')).toEqual({ name: 'profile' });
+  expect(parseRoute('/account/password')).toEqual({ name: 'profile' });
   expect(parseRoute('/people')).toEqual({ name: 'people' });
   const [pathname, search] = paths.search('mac & cheese').split('?');
   expect(parseRoute(pathname, `?${search}`)).toEqual({ name: 'search', q: 'mac & cheese' });

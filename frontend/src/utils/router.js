@@ -22,7 +22,7 @@ export const paths = {
   search: (q) => `/search?q=${encodeURIComponent(q)}`,
   add: () => '/add',
   import: () => '/import',
-  password: () => '/account/password',
+  profile: () => '/account/profile',
   people: () => '/people',
 };
 
@@ -45,7 +45,8 @@ export function parseRoute(pathname, search = '') {
   if (path === '/search') return { name: 'search', q: new URLSearchParams(search).get('q') || '' };
   if (path === '/add') return { name: 'add' };
   if (path === '/import') return { name: 'import' };
-  if (path === '/account/password') return { name: 'password' };
+  // The old Change password address still works; it is part of Profile now.
+  if (path === '/account/profile' || path === '/account/password') return { name: 'profile' };
   if (path === '/people') return { name: 'people' };
   return { name: 'home' };
 }

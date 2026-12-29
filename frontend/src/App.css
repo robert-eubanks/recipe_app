@@ -828,3 +828,9 @@
   .cook-mode { padding: 0 16px 48px; }
   .cook-mode-columns { grid-template-columns: 1fr; gap: 8px; }
 }
+
+/* Profile page: names, then password */
+.profile-section { padding-top: 4px; }
+.profile-section + .profile-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #eee; }
+.profile-section h3 { margin: 0 0 10px; font-size: 16px; }
+.account-panel .auth-field input { padding: 9px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }

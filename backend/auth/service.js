@@ -26,7 +26,44 @@ function validateUsername(username, role = 'user') {
   return null;
 }
 
-const publicUser = (row) => (row ? { id: row.id, email: row.email, username: row.username, role: row.role } : null);
+const DISPLAY_NAME_MAX = 40;
+
+// Returns [cleaned value or null, error or null]. Blank clears it (the username is shown instead).
+function cleanDisplayName(value) {
+  if (value == null) return [null, null];
+  if (typeof value !== 'string') return [null, 'Display name must be text'];
+  const name = value.replace(/\s+/g, ' ').trim();
+  if (!name) return [null, null];
+  if (name.length > DISPLAY_NAME_MAX) return [null, `Display name must be ${DISPLAY_NAME_MAX} characters or fewer`];
+  if (/[\u0000-\u001f\u007f<>]/.test(name)) return [null, 'Display name has characters that are not allowed'];
+  return [name, null];
+}
+
+function parsePrefs(text) {
+  if (!text) return {};
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+// What people see as someone's name: their display name, or their username.
+const shownName = (row) => row.display_name || row.username;
+
+const publicUser = (row) =>
+  row
+    ? {
+        id: row.id,
+        email: row.email,
+        username: row.username,
+        display_name: row.display_name || null,
+        name: shownName(row),
+        role: row.role,
+        prefs: parsePrefs(row.prefs),
+      }
+    : null;
 
 // ---- sessions ----
 
@@ -132,7 +169,7 @@ async function adoptLegacyData(db, adminId) {
 
 module.exports = {
   SESSION_MS, INVITE_MS, RESET_MS,
-  normalizeEmail, validateEmail, validateUsername, publicUser,
+  normalizeEmail, validateEmail, validateUsername, cleanDisplayName, parsePrefs, shownName, publicUser,
   createSession, getSessionUser, deleteSession, deleteUserSessions,
   issueToken, peekToken, consumeToken,
   findUserByIdentifier, createInvitedUser, countUsers, adoptLegacyData,
