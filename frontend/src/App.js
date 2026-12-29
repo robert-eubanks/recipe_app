@@ -23,7 +23,8 @@ import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
 import { isFamilyRecipe, readFamilyOnly, saveFamilyOnly, hiddenByFamilyMessage } from './utils/familyFilter';
-import { useRoute, navigate, paths, isBrowseRoute, confirmLeave } from './utils/router';
+import { useRoute, navigate, paths, isBrowseRoute, isFamilyRoute, confirmLeave } from './utils/router';
+import FamilyStyle from './components/family/FamilyStyle';
 import { groupByLetter } from './utils/indexing';
 import { useScrollMemory } from './hooks/useScrollMemory';
 import { usePageTitle } from './hooks/usePageTitle';
@@ -203,6 +204,7 @@ function App() {
     };
     const closeOnEscape = (e) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault(); // closing the menu is all Escape does (Family Style would otherwise go up a level)
       setAccountOpen(false);
       accountRef.current?.querySelector('.user-button')?.focus();
     };
@@ -467,6 +469,13 @@ function App() {
     setSearchResults(update);
   };
 
+  // Applies a change made from a Family Style card (such as a new scan) to the lists.
+  const handleRecipePatched = (recipeId, patch) => {
+    const apply = (r) => (r.id === recipeId ? { ...r, ...patch } : r);
+    setRecipes((prev) => prev.map(apply));
+    setSearchResults((prev) => (prev ? prev.map(apply) : prev));
+  };
+
   // Keeps lists right after "We've made this" is marked or unmarked on a recipe.
   const handleMadeBeforeChange = (recipeId, madeBeforeCount, iMadeBefore) => {
     const apply = (r) => (r.id === recipeId ? { ...r, made_before_count: madeBeforeCount, i_made_before: iMadeBefore } : r);
@@ -687,6 +696,10 @@ function App() {
     add: 'Add a recipe',
     import: 'Import a recipe',
     profile: 'Profile',
+    'family-shelf': 'Family recipe boxes',
+    'family-box': 'Recipe box',
+    'family-category': 'Recipe box',
+    'family-card': 'Recipe card',
     people: 'Manage people',
     cooking: 'My cooking',
     menu: 'This week',
@@ -785,6 +798,14 @@ function App() {
             <span aria-hidden="true">{sidebarCollapsed ? '»' : '«'}</span>
           </button>
           <nav id="browse-nav" aria-label="Browse recipes">
+            <button
+              type="button"
+              className={`sidebar-link sidebar-link-family ${isFamilyRoute(route) ? 'active' : ''}`}
+              onClick={() => go(paths.familyShelf())}
+            >
+              Family recipe boxes
+            </button>
+
             <button
               type="button"
               className={`sidebar-link sidebar-link-box ${route.name === 'box' ? 'active' : ''}`}
@@ -898,7 +919,20 @@ function App() {
               onStartManualEntry={() => navigate(paths.add(), { replace: true })}
             />
           ) : screen === 'add' ? (
-            <RecipeForm categories={categories} onSubmit={handleAddRecipe} onCancel={goBack} />
+            <RecipeForm
+              categories={categories}
+              onSubmit={handleAddRecipe}
+              onCancel={goBack}
+              defaultFamily={lastBrowse.current.startsWith(paths.familyShelf())}
+            />
+          ) : isFamilyRoute(route) ? (
+            <FamilyStyle
+              route={route}
+              recipes={recipes}
+              categories={categories}
+              onRecipePatched={handleRecipePatched}
+              onAddRecipe={() => go(paths.add())}
+            />
           ) : screen === 'recipe' ? (
             <>
               <div className="recipe-top-bar">

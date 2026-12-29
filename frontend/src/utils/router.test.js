@@ -1,4 +1,4 @@
-import { parseRoute, paths } from './router';
+import { parseRoute, paths, isBrowseRoute } from './router';
 
 test('every path we build is understood when it comes back in', () => {
   expect(parseRoute('/recipe/42')).toEqual({ name: 'recipe', recipeId: 42 });
@@ -25,4 +25,16 @@ test('the home page, trailing slashes and unknown paths all show the home view',
   expect(parseRoute('/recipe/42/')).toEqual({ name: 'recipe', recipeId: 42 });
   expect(parseRoute('/nope')).toEqual({ name: 'home' });
   expect(parseRoute('/recipe/abc')).toEqual({ name: 'home' });
+});
+
+test('Family Style addresses', () => {
+  expect(parseRoute('/family')).toEqual({ name: 'family-shelf' });
+  expect(parseRoute('/family/ann')).toEqual({ name: 'family-box', username: 'ann' });
+  expect(parseRoute('/family/ann.b/c/3')).toEqual({ name: 'family-category', username: 'ann.b', categoryId: 3 });
+  expect(parseRoute('/family/ann/c/0')).toEqual({ name: 'family-category', username: 'ann', categoryId: 0 });
+  expect(parseRoute('/family/ann/r/42')).toEqual({ name: 'family-card', username: 'ann', recipeId: 42 });
+  expect(parseRoute('/family/ann/x/42')).toEqual({ name: 'home' });
+  expect(parseRoute('/family/%E0%A4%A')).toEqual({ name: 'family-shelf' }); // a broken address
+  expect(paths.familyCard('ann b', 5)).toBe('/family/ann%20b/r/5');
+  expect(isBrowseRoute(parseRoute('/family/ann/r/1'))).toBe(true);
 });

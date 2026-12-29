@@ -24,6 +24,12 @@ export const paths = {
   import: () => '/import',
   profile: () => '/account/profile',
   people: () => '/people',
+  // Family Style: the shelf of boxes, one person's open box, a divider pulled
+  // out, and a card. Category 0 is "Miscellaneous" (recipes without one).
+  familyShelf: () => '/family',
+  familyBox: (username) => `/family/${encodeURIComponent(username)}`,
+  familyCategory: (username, categoryId) => `/family/${encodeURIComponent(username)}/c/${categoryId}`,
+  familyCard: (username, recipeId) => `/family/${encodeURIComponent(username)}/r/${recipeId}`,
 };
 
 export function parseRoute(pathname, search = '') {
@@ -32,6 +38,14 @@ export function parseRoute(pathname, search = '') {
   if ((m = path.match(/^\/recipe\/(\d+)$/))) return { name: 'recipe', recipeId: Number(m[1]) };
   if ((m = path.match(/^\/category\/(\d+)$/))) return { name: 'category', categoryId: Number(m[1]) };
   if ((m = path.match(/^\/menus\/(\d+)$/))) return { name: 'named-menu', menuId: Number(m[1]) };
+  if (path === '/family') return { name: 'family-shelf' };
+  if ((m = path.match(/^\/family\/([^/]+)(?:\/(c|r)\/(\d+))?$/))) {
+    let username;
+    try { username = decodeURIComponent(m[1]); } catch { return { name: 'family-shelf' }; }
+    if (!m[2]) return { name: 'family-box', username };
+    if (m[2] === 'c') return { name: 'family-category', username, categoryId: Number(m[3]) };
+    return { name: 'family-card', username, recipeId: Number(m[3]) };
+  }
   if (path === '/all') return { name: 'all' };
   if (path === '/uncategorized') return { name: 'uncategorized' };
   if (path === '/new-uncooked') return { name: 'new-uncooked' };
@@ -52,7 +66,8 @@ export function parseRoute(pathname, search = '') {
 }
 
 // Routes that show a list of recipes. "Back" and "Cancel" return to the last one.
-export const isBrowseRoute = (route) => ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'favorites', 'cooking', 'menu', 'menus', 'named-menu', 'shopping', 'index', 'search'].includes(route.name);
+export const isFamilyRoute = (route) => route.name.startsWith('family-');
+export const isBrowseRoute = (route) => isFamilyRoute(route) || ['home', 'all', 'category', 'uncategorized', 'new-uncooked', 'box', 'favorites', 'cooking', 'menu', 'menus', 'named-menu', 'shopping', 'index', 'search'].includes(route.name);
 
 const listeners = new Set();
 const read = () => window.location.pathname + window.location.search;
