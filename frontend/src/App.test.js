@@ -799,3 +799,30 @@ test('Move to Family is not offered on a list of other people\'s recipes', async
   await renderWith(recipes.map((r) => ({ ...r, can_edit: false })));
   expect(view.container.querySelector('.bulk-family-start')).toBeNull();
 });
+
+test('adding a family card uploads the scan of the original once the recipe is saved', async () => {
+  window.history.replaceState(null, '', '/add');
+  await renderApp();
+  axios.post.mockResolvedValue({ data: { id: 99 } });
+  const c = view.container;
+  click([...c.querySelectorAll('.recipe-kind-option')].find((b) => b.textContent.includes('Family recipe')));
+  type(c.querySelector('input[name="title"]'), 'Pound cake');
+  act(() => {
+    const select = c.querySelector('select[name="category_id"]');
+    select.value = '2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  type(c.querySelector('input[placeholder="e.g., 2 cups flour"]'), '1 pound butter');
+  const scanInput = c.querySelector('.family-scan input[type="file"]');
+  act(() => {
+    Object.defineProperty(scanInput, 'files', { value: [new File(['x'], 'card.jpg', { type: 'image/jpeg' })] });
+    scanInput.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  submit(c.querySelector('form.recipe-detail'));
+  await flush();
+  expect(axios.post.mock.calls[0][0]).toBe('/api/recipes');
+  expect(axios.post.mock.calls[0][1]).toMatchObject({ title: 'Pound cake', is_family: true, category_id: '2' });
+  expect(axios.post.mock.calls[1][0]).toBe('/api/recipes/99/card-scan');
+  expect(axios.post.mock.calls[1][1].get('scan').name).toBe('card.jpg');
+  expect(window.location.pathname).toBe('/recipe/99');
+});

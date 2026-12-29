@@ -842,3 +842,14 @@
 .bulk-bars > .bulk-made-bar-active { flex: 1 1 100%; }
 .recipe-card-unselectable { opacity: 0.45; cursor: not-allowed; }
 @media print { .bulk-bars { display: none; } }
+
+/* Adding a recipe: Family card or À la carte */
+.recipe-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 18px; }
+.recipe-kind-option { display: flex; flex-direction: column; gap: 2px; text-align: left; background: #fff; border: 2px solid #ddd; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-size: 15px; color: #333; }
+.recipe-kind-option span { font-size: 13px; color: #666; }
+.recipe-kind-option.active { border-color: #9c4a3c; background: #fbf6ee; }
+.recipe-kind-option:focus-visible { outline: 2px solid #4a90d9; outline-offset: 2px; }
+.family-sections-note { background: #fbf6ee; border: 1px solid #e6d9c3; border-radius: 6px; padding: 10px 14px; }
+.family-sections-note p { margin: 0 0 8px; }
+.family-scan input[type="file"] { font-size: 14px; }
+@media (max-width: 520px) { .recipe-kind { grid-template-columns: 1fr; } }

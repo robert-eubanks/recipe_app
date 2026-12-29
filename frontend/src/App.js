@@ -353,7 +353,7 @@ function App() {
     navigate(loaded ? paths.recipe(recipeId) : paths.home(), { replace: true, force: true }); // saved, so nothing is lost by leaving
   };
 
-  const handleAddRecipe = async (recipeData, photoFile) => {
+  const handleAddRecipe = async (recipeData, photoFile, scanFile) => {
     setError(null); // a repeated failure then shows (and scrolls to) its message again
     let res;
     try {
@@ -369,6 +369,16 @@ function App() {
         await uploadPhoto(res.data.id, photoFile, recipeData.image_credit);
       } catch (err) {
         photoError = photoFailureMessage(err);
+        console.error(err);
+      }
+    }
+    if (scanFile) {
+      try {
+        const fd = new FormData();
+        fd.append('scan', scanFile);
+        await axios.post(`/api/recipes/${res.data.id}/card-scan`, fd);
+      } catch (err) {
+        photoError = describeError(err, 'Recipe saved, but the scan of the card was not added');
         console.error(err);
       }
     }

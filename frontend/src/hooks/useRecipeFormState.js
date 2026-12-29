@@ -17,6 +17,8 @@ export const EMPTY_RECIPE_FORM_DATA = {
   image_credit: '',
   rating: 0,
   tags: '',
+  is_family: false,
+  card_style: '',
   nutrition_calories: '',
   nutrition_protein: '',
   nutrition_fat: '',

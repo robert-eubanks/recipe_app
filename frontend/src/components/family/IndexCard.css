@@ -1,0 +1,43 @@
+/* Card fonts, bundled with the app (no outside font requests). Latin only. */
+@import '@fontsource/special-elite/latin-400.css';
+@import '@fontsource/courier-prime/latin-400.css';
+@import '@fontsource/courier-prime/latin-700.css';
+@import '@fontsource/homemade-apple/latin-400.css';
+@import '@fontsource/caveat/latin-400.css';
+@import '@fontsource/caveat/latin-700.css';
+
+/* A ruled 3x5 index card: cream stock, a red rule under the heading, blue lines below. */
+.index-card {
+  --card-line: 1.6em;
+  position: relative;
+  background-color: #fdfaf1;
+  background-image:
+    linear-gradient(to bottom, transparent calc(2.4em - 1px), #d77a74 calc(2.4em - 1px), #d77a74 2.4em, transparent 2.4em),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--card-line) - 1px), #b9cfe3 calc(var(--card-line) - 1px), #b9cfe3 var(--card-line));
+  background-position: 0 0, 0 calc(2.4em + var(--card-line) * 0.15);
+  background-repeat: no-repeat, repeat;
+  border: 1px solid #e3dcc8;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 3px 8px rgba(0, 0, 0, 0.08);
+  color: #2b2b33;
+  line-height: var(--card-line);
+  padding: 0.45em 1.1em 0.8em;
+}
+.index-card-title { margin: 0 0 0.35em; font-size: 1.15em; line-height: 1.8em; font-weight: normal; }
+
+.card-style-typewriter { font-family: 'Special Elite', 'Courier New', monospace; }
+.card-style-courier { font-family: 'Courier Prime', 'Courier New', monospace; }
+.card-style-script { font-family: 'Homemade Apple', cursive; color: #1d2a5c; }
+.card-style-script .index-card-title { font-size: 1.05em; }
+.card-style-script-neat { font-family: 'Caveat', cursive; font-size: 1.2em; color: #1d2a5c; }
+
+/* The style picker on the add and edit forms */
+.card-style-picker { border: none; padding: 0; margin: 0; }
+.card-style-picker legend { font-weight: 600; margin-bottom: 6px; }
+.card-style-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.card-style-option { display: flex; flex-direction: column; gap: 6px; cursor: pointer; border: 2px solid transparent; border-radius: 6px; padding: 6px; }
+.card-style-option:has(input:checked) { border-color: #9c4a3c; background: #fbf6ee; }
+.card-style-option:has(input:focus-visible) { outline: 2px solid #4a90d9; outline-offset: 2px; }
+.card-style-option-label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.card-style-option .index-card { font-size: 13px; min-height: 8.5em; overflow: hidden; }
+.card-style-option .index-card p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
