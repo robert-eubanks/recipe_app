@@ -85,6 +85,13 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
     </div>
   );
   const byline = <p className="card-byline">From the kitchen of {author}</p>;
+  // The description, then a short rule to set it off from the ingredients.
+  const description = recipe.description && (
+    <>
+      <p className="card-description">{recipe.description}</p>
+      <hr className="card-rule" />
+    </>
+  );
 
   // Only shown when printing: the front, then the back if it has anything, each
   // on its own 6 x 4 inch page, so it can go back in a real box. It sits
@@ -93,7 +100,7 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
     <div className="card-print" aria-hidden="true">
       <div className={`index-card card-print-page card-style-${style}`}>
         <p className="index-card-title">{recipe.title}</p>
-        {recipe.description && <p className="card-description">{recipe.description}</p>}
+        {description}
         {ingredientList}
         {directionList}
         {!notes && byline}
@@ -116,6 +123,7 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
         <h3>{recipe.title}</h3>
         {recipe.description && <p className="modern-card-description">{recipe.description}</p>}
         <p className="modern-card-byline">From the kitchen of {author}</p>
+        {recipe.description && <hr className="card-rule" />}
         {ingredientList && <><h4>Ingredients</h4>{ingredientList}</>}
         {directionList && <><h4>Directions</h4>{directionList}</>}
         {notes && <><h4>Notes</h4><p className="modern-card-notes">{notes}</p></>}
@@ -142,10 +150,12 @@ function RecipeCard({ recipe, ownerName, canEdit, modern, onRecipePatched }) {
       ) : (
         <article key="front" className={`index-card recipe-index-card card-style-${style} card-face card-front`} aria-label={recipe.title} ref={frontRef}>
           <h3 className="index-card-title">{recipe.title}</h3>
-          {recipe.description && <p className="card-description">{recipe.description}</p>}
+          {description}
           {ingredientList}
           {!directionsOnBack && directionList}
-          {directionsOnBack && directionList && <p className="card-continued">Directions on the back ↻</p>}
+          {directionsOnBack && directionList && (
+            <button type="button" className="card-continued" onClick={() => setFlipped(true)}>Directions on the back ↻</button>
+          )}
           {!directionsOnBack && byline}
         </article>
       )}

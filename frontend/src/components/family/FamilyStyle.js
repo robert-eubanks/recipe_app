@@ -10,10 +10,10 @@ import { describeError } from '../../utils/errors';
 import './IndexCard.css';
 import './family.css';
 
+// Earlier versions remembered the easy-to-read view in this key; every card
+// now opens as a card, so the old setting is cleared.
 export const MODERN_KEY = 'family-card-modern';
-const readModern = () => {
-  try { return localStorage.getItem(MODERN_KEY) === '1'; } catch { return false; }
-};
+try { localStorage.removeItem(MODERN_KEY); } catch { /* storage unavailable */ }
 
 const isTyping = (el) => el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
 
@@ -28,7 +28,9 @@ const isTyping = (el) => el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagN
 function FamilyStyle({ route, recipes, categories, onRecipePatched, onAddRecipe }) {
   const [boxes, setBoxes] = useState(null);
   const [error, setError] = useState(null);
-  const [modern, setModern] = useState(readModern);
+  // The card shown in the easy-to-read view, if any. It applies to that card
+  // only: every card opens as a card.
+  const [modernFor, setModernFor] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,12 +120,8 @@ function FamilyStyle({ route, recipes, categories, onRecipePatched, onAddRecipe 
     window.print();
   };
 
-  const toggleModern = () => {
-    setModern((on) => {
-      try { localStorage.setItem(MODERN_KEY, on ? '0' : '1'); } catch { /* just this visit */ }
-      return !on;
-    });
-  };
+  const modern = route.name === 'family-card' && modernFor === route.recipeId;
+  const toggleModern = () => setModernFor(modern ? null : route.recipeId);
 
   if (error) return <div className="error-message" role="alert">{error}</div>;
   if (!boxes) return <div className="loading">Loading…</div>;

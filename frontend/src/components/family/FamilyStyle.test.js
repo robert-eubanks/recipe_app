@@ -136,12 +136,45 @@ test('without an author, a card is from the kitchen of its owner', async () => {
   expect(view.container.querySelector('.card-byline').textContent).toBe('From the kitchen of Aunt Ann');
 });
 
-test('the easy-to-read view is remembered', async () => {
+test('every card opens as a card; the easy-to-read view is for the card it was turned on for', async () => {
+  localStorage.setItem(MODERN_KEY, '1'); // left over from when the choice was remembered
   await open('/family/ann/r/2');
+  expect(view.container.querySelector('.recipe-index-card')).not.toBeNull();
   click(button('Easy-to-read view'));
   expect(view.container.querySelector('.modern-card')).not.toBeNull();
   expect(view.container.querySelector('.recipe-index-card')).toBeNull();
-  expect(localStorage.getItem(MODERN_KEY)).toBe('1');
+  click(button('Next ›'));
+  expect(path()).toBe('/family/ann/r/1');
+  expect(view.container.querySelector('.recipe-index-card')).not.toBeNull();
+  expect(view.container.querySelector('.modern-card')).toBeNull();
+});
+
+test('when the directions move to the back, the note saying so turns the card over', async () => {
+  // jsdom lays nothing out: make the front of the card look too full.
+  const sh = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function () { return this.classList.contains('card-front') ? 500 : 0; });
+  const ch = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+  try {
+    await open('/family/ann/r/1');
+    const note = button('Directions on the back ↻');
+    expect(view.container.querySelector('.card-front .card-directions')).toBeNull();
+    click(note);
+    expect(view.container.querySelector('.card-back .card-directions')).not.toBeNull();
+  } finally {
+    sh.mockRestore(); ch.mockRestore();
+  }
+});
+
+test('a description is set off from the ingredients by a rule', async () => {
+  RECIPES[0].description = 'Dense and buttery';
+  try {
+    await open('/family/ann/r/1');
+    const rule = view.container.querySelector('.card-front .card-rule');
+    expect(rule).not.toBeNull();
+    expect(rule.previousElementSibling.textContent).toBe('Dense and buttery');
+    expect(rule.nextElementSibling.className).toBe('card-ingredients');
+  } finally {
+    delete RECIPES[0].description;
+  }
 });
 
 test('only the owner can add a scan of the original card, from the back', async () => {
