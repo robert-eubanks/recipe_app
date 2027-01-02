@@ -912,3 +912,16 @@ test('in Family Style the title goes to the boxes, and adding a recipe starts on
   expect(window.location.pathname).toBe('/add');
   expect(view.container.querySelector('form.recipe-detail h2').textContent).toBe('Add a family recipe card');
 });
+
+test('Help is in the account menu and explains the import bookmark', async () => {
+  await renderApp();
+  const menu = view.container.querySelector('.account-menu');
+  click(menu.querySelector('button'));
+  click(byText(menu, 'button', 'Help'));
+  expect(window.location.pathname).toBe('/help');
+  const page = view.container.querySelector('.help-page');
+  expect(page.querySelector('h2').textContent).toBe('How Second Helpings Works');
+  expect(page.textContent).toContain('Save to Second Helpings');
+  click(byText(page, 'button', 'Import'));
+  expect(window.location.pathname).toBe('/import');
+});

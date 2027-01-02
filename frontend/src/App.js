@@ -19,6 +19,7 @@ import FamilyBulkBar from './components/FamilyBulkBar';
 import { AuthContext } from './components/AuthGate';
 import AddCategory from './components/AddCategory';
 import Profile from './components/Profile';
+import Help from './components/Help';
 import AdminPanel from './components/AdminPanel';
 import { describeError } from './utils/errors';
 import { COOKED_FILTERS, hasBeenCooked, readCookedFilter, saveCookedFilter, hiddenByFilterMessage } from './utils/cookedFilter';
@@ -727,6 +728,7 @@ function App() {
     add: 'Add a recipe',
     import: 'Import a recipe',
     profile: 'Profile',
+    help: 'Help',
     'family-shelf': 'Family recipe boxes',
     'family-box': 'Recipe box',
     'family-category': 'Recipe box',
@@ -810,6 +812,7 @@ function App() {
                 <button type="button" role="menuitem" onClick={() => go(paths.people())}>Manage people</button>
               )}
               <button type="button" role="menuitem" onClick={() => go(paths.profile())}>Profile</button>
+              <button type="button" role="menuitem" onClick={() => go(paths.help())}>Help</button>
               <button type="button" role="menuitem" onClick={() => { if (confirmLeave()) logout(); }}>Log out</button>
             </div>
           )}
@@ -937,6 +940,8 @@ function App() {
 
           {screen === 'profile' ? (
             <Profile onDone={goBack} />
+          ) : screen === 'help' ? (
+            <Help />
           ) : screen === 'people' ? (
             <AdminPanel currentUserId={user?.id} onDone={goBack} />
           ) : screen === 'import' ? (

@@ -16,6 +16,7 @@ test('every path we build is understood when it comes back in', () => {
   expect(parseRoute('/account/profile')).toEqual({ name: 'profile' });
   expect(parseRoute('/account/password')).toEqual({ name: 'profile' });
   expect(parseRoute('/people')).toEqual({ name: 'people' });
+  expect(parseRoute('/help')).toEqual({ name: 'help' });
   const [pathname, search] = paths.search('mac & cheese').split('?');
   expect(parseRoute(pathname, `?${search}`)).toEqual({ name: 'search', q: 'mac & cheese' });
 });
