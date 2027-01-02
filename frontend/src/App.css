@@ -874,3 +874,14 @@
   .view-switch-drawer .view-switch-option.active { background: #9c4a3c; color: #fff; }
 }
 @media print { .view-switch { display: none !important; } }
+
+/* The import bookmarklet, for sites that block importing by URL */
+.bookmarklet-help { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e0d8; }
+.bookmarklet-help h3 { margin: 0 0 6px; font-size: 17px; }
+.bookmarklet-help p { margin: 0 0 10px; color: #444; line-height: 1.45; }
+.bookmarklet-link { display: inline-block; padding: 6px 14px; border-radius: 16px; background: #9c4a3c; color: #fff; font-weight: 600; text-decoration: none; cursor: grab; }
+.bookmarklet-hint { margin-left: 10px; font-size: 14px; color: #666; }
+.bookmarklet-help summary { cursor: pointer; color: #8a4b5c; margin-bottom: 8px; }
+.bookmarklet-code { display: flex; gap: 8px; align-items: flex-start; }
+.bookmarklet-code textarea { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.bookmarklet-code .btn { width: auto; }

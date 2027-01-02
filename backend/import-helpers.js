@@ -19,33 +19,38 @@ const BROWSER_USER_AGENT =
 
 // ==================== JSON-LD / schema.org ====================
 
+function isRecipeType(obj) {
+  if (!obj || !obj['@type']) return false;
+  const t = obj['@type'];
+  return t === 'Recipe' || (Array.isArray(t) && t.includes('Recipe'));
+}
+
+// The schema.org Recipe in one parsed JSON-LD block: the block itself, an item
+// of an array, or an item of an @graph. Null if there is none.
+function findRecipeInJsonLd(parsed) {
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (isRecipeType(item)) return item;
+    if (item && Array.isArray(item['@graph'])) {
+      const found = item['@graph'].find(isRecipeType);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function extractJsonLdRecipe(html) {
   const scriptRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  const candidates = [];
   let m;
   while ((m = scriptRe.exec(html)) !== null) {
+    let parsed;
     try {
-      candidates.push(JSON.parse(m[1].trim()));
+      parsed = JSON.parse(m[1].trim());
     } catch (e) {
-      // skip malformed block, keep scanning others
+      continue; // skip malformed block, keep scanning others
     }
-  }
-
-  function isRecipeType(obj) {
-    if (!obj || !obj['@type']) return false;
-    const t = obj['@type'];
-    return t === 'Recipe' || (Array.isArray(t) && t.includes('Recipe'));
-  }
-
-  for (const parsed of candidates) {
-    const items = Array.isArray(parsed) ? parsed : [parsed];
-    for (const item of items) {
-      if (isRecipeType(item)) return item;
-      if (item && Array.isArray(item['@graph'])) {
-        const found = item['@graph'].find(isRecipeType);
-        if (found) return found;
-      }
-    }
+    const found = findRecipeInJsonLd(parsed);
+    if (found) return found;
   }
   return null;
 }
@@ -260,6 +265,28 @@ async function fetchAndParseRecipeUrl(url, categories) {
   }
   schemaRecipe.__fetchedUrl = url;
 
+  const { recipe, image, warnings } = mapSchemaOrgToRecipe(schemaRecipe, categories);
+  return { ok: true, recipe, image, warnings, errors: [] };
+}
+
+// A recipe read by the person's own browser from a page they have open (the
+// "Save to Second Helpings" bookmarklet), for sites that refuse requests from
+// servers. Nothing is fetched here: `data` is the page's JSON-LD and `pageUrl`
+// the page's address, used only as the recipe's source link.
+function parseBrowserRecipe(data, pageUrl, categories) {
+  const fail = (message) => ({ ok: false, recipe: {}, image: null, warnings: [], errors: [message] });
+  const schemaRecipe = data && typeof data === 'object' ? findRecipeInJsonLd(data) : null;
+  if (!schemaRecipe) return fail('No recipe data came from that page');
+  let url = '';
+  if (typeof pageUrl === 'string' && pageUrl.length <= 2048) {
+    try {
+      const u = new URL(pageUrl);
+      if (u.protocol === 'https:' || u.protocol === 'http:') url = u.href;
+    } catch (e) {
+      // not a URL: leave the source blank
+    }
+  }
+  schemaRecipe.__fetchedUrl = url;
   const { recipe, image, warnings } = mapSchemaOrgToRecipe(schemaRecipe, categories);
   return { ok: true, recipe, image, warnings, errors: [] };
 }
@@ -484,6 +511,8 @@ module.exports = {
   extractJsonLdRecipe,
   mapSchemaOrgToRecipe,
   fetchAndParseRecipeUrl,
+  findRecipeInJsonLd,
+  parseBrowserRecipe,
   extractUrlFromWebloc,
   parsePdfText,
   isoDurationToFriendly,

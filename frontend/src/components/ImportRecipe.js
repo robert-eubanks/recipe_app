@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { describeError } from '../utils/errors';
 import RecipeFormFields from './RecipeFormFields';
 import { useRecipeFormState, buildRecipeFormData } from '../hooks/useRecipeFormState';
 import { useLeaveGuard } from '../utils/router';
+import { buildBookmarklet, readBrowserImport, clearBrowserImport } from '../utils/bookmarklet';
 
 function hasUsableContent(recipe) {
   return !!(recipe && (recipe.title || (recipe.ingredients && recipe.ingredients.length) || (recipe.instructions && recipe.instructions.length)));
@@ -59,6 +60,26 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
       setMode('choose');
     }
   };
+
+  // Opened by the bookmarklet: the recipe from the page the person was on is in
+  // the address. Read it once, take it out of the address, and import it.
+  const browserImportRead = useRef(false);
+  useEffect(() => {
+    if (browserImportRead.current) return;
+    browserImportRead.current = true;
+    const sent = readBrowserImport();
+    if (!sent) return;
+    clearBrowserImport();
+    if (sent.error) {
+      setLoadError("Couldn't read the recipe the bookmark sent. Try clicking it again on the recipe page.");
+      return;
+    }
+    setMode('loading');
+    axios.post('/api/import/browser', { url: sent.url, recipe: sent.recipe })
+      .then((res) => handleImportResponse(res.data))
+      .catch((err) => { setLoadError(describeError(err, 'Import failed')); setMode('choose'); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // An imported draft being reviewed is unsaved work, even before any edits.
   useLeaveGuard(mode === 'review');
@@ -171,6 +192,55 @@ function ImportRecipe({ categories, onSubmit, onCancel, onStartManualEntry }) {
           <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
         </div>
       </form>
+
+      <BookmarkletHelp />
+    </div>
+  );
+}
+
+// For sites that block importing by URL (NYT Cooking): a bookmark that sends
+// the recipe on the page you're looking at. React won't render a javascript:
+// link, so its address is set directly; clicking it here does nothing.
+function BookmarkletHelp() {
+  const link = useRef(null);
+  useEffect(() => {
+    link.current?.setAttribute('href', buildBookmarklet(window.location.origin));
+  }, []);
+  return (
+    <section className="bookmarklet-help" aria-labelledby="bookmarklet-heading">
+      <h3 id="bookmarklet-heading">From a site that blocks importing</h3>
+      <p>
+        Some sites, like NYT Cooking, turn away imports by URL. For those, use this bookmark: open the
+        recipe in your browser, signed in as usual, and click it. It sends the recipe on your screen here to review.
+      </p>
+      <p>
+        <a ref={link} className="bookmarklet-link" onClick={(e) => e.preventDefault()} title="Drag me to your bookmarks bar">
+          Save to Second Helpings
+        </a>
+        <span className="bookmarklet-hint">← drag this to your bookmarks bar</span>
+      </p>
+      <details>
+        <summary>On an iPhone or iPad</summary>
+        <p>
+          Bookmark any page in Safari, then edit that bookmark: name it “Save to Second Helpings” and
+          replace its address with the text below. To use it, open a recipe and pick the bookmark from your bookmarks.
+        </p>
+        <BookmarkletCode />
+      </details>
+    </section>
+  );
+}
+
+function BookmarkletCode() {
+  const [copied, setCopied] = useState(false);
+  const code = buildBookmarklet(window.location.origin);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setCopied(false); }
+  };
+  return (
+    <div className="bookmarklet-code">
+      <textarea readOnly rows={3} value={code} onFocus={(e) => e.target.select()} aria-label="Bookmark address" />
+      <button type="button" className="btn btn-secondary btn-small" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
   );
 }
