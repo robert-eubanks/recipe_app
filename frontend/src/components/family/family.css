@@ -9,7 +9,7 @@
 .closed-box-image { display: block; width: 100%; height: auto; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25)); }
 /* A paper label on the front of the box */
 .closed-box-label {
-  position: absolute; left: 50%; top: 70%; transform: translate(-50%, -50%) rotate(-1deg);
+  position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%) rotate(-1deg);
   max-width: 70%; padding: 2px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: #f3ead2; border: 1px solid #cdbf9a; border-radius: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   font-family: 'Caveat', cursive; font-weight: 700; font-size: 26px; line-height: 1.3; color: #22305e;
@@ -17,9 +17,18 @@
 .closed-box-caption { margin: 8px 0 0; text-align: center; font-size: 14px; color: #555; }
 
 /* One box, open */
-.family-stage-header { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; }
-.family-stage-body { position: relative; }
-.open-box { position: relative; width: 100%; max-width: 560px; margin: 0 auto; animation: box-open 0.35s ease-out; font-size: clamp(10px, 2.3vw, 13px); }
+.family-stage-header { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 20px; row-gap: 4px; margin-bottom: 8px; }
+.family-stage-header .family-heading { margin: 0; }
+/* The open box is as big as the screen allows: as tall as the window below the
+   header (the photo is 4:5), as wide as the page, and at most the photo's own
+   900px. Cards and dividers scale with it, so everything keeps its proportions.
+   --box-w is the box's width; --card-w is a card's (a little wider than the box). */
+.family-stage-body { position: relative; container-type: inline-size; }
+.open-box, .family-pulled {
+  --box-w: min(100cqi, 900px, calc((100dvh - 135px) * 0.8));
+  --card-w: min(100cqi, calc(var(--box-w) * 1.11));
+}
+.open-box { position: relative; width: var(--box-w); margin: 0 auto; animation: box-open 0.35s ease-out; font-size: max(10px, calc(var(--box-w) * 0.0232)); }
 .open-box-back, .open-box-front { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
 .open-box-front { position: absolute; left: 0; bottom: 0; z-index: 100; pointer-events: none; }
 .open-box-contents { position: absolute; inset: 0 5% 0 4%; }
@@ -57,22 +66,30 @@
 .family-card-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .family-missing { padding: 16px; }
 
-.divider-card { width: min(100%, 520px); background: var(--divider); border-radius: 4px; padding: 0 0 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
-.divider-card-tab { display: inline-block; margin: 0 0 0 6%; padding: 4px 18px; transform: translateY(-80%); background: var(--divider); border-radius: 8px 8px 0 0; font-family: 'Courier Prime', 'Courier New', monospace; text-transform: uppercase; color: #fff; font-size: 17px; }
-.divider-card-list { list-style: none; margin: -8px 12px 0; padding: 8px 0; background: #fdfaf1; border-radius: 3px; max-height: 55vh; overflow: auto; }
-.divider-card-list button { display: block; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid #d6e2ee; padding: 8px 14px; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 16px; color: #23283a; cursor: pointer; }
+/* A pulled-out divider is the same size as a recipe card, however few cards are behind it */
+.divider-card { box-sizing: border-box; width: var(--card-w); aspect-ratio: 5 / 3; display: flex; flex-direction: column; background: var(--divider); border-radius: 4px; padding: 0 0 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+.divider-card-tab { display: inline-block; margin: 0 0 0 6%; padding: 4px 18px; transform: translateY(-80%); background: var(--divider); border-radius: 8px 8px 0 0; font-family: 'Courier Prime', 'Courier New', monospace; text-transform: uppercase; color: #fff; font-size: max(16px, calc(var(--box-w) * 0.03)); align-self: flex-start; }
+.divider-card-list { flex: 1 1 auto; min-height: 0; list-style: none; margin: -8px 12px 0; padding: 8px 0; background: #fdfaf1; border-radius: 3px; overflow: auto; }
+.divider-card-list button { display: block; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid #d6e2ee; padding: 0.5em 0.9em; font-family: 'Courier Prime', 'Courier New', monospace; font-size: max(15px, calc(var(--box-w) * 0.0286)); color: #23283a; cursor: pointer; }
 .divider-card-list button:hover, .divider-card-list button:focus-visible { background: #f3ead2; }
-.divider-card-empty { margin: 0 12px; padding: 12px; background: #fdfaf1; border-radius: 3px; }
+.divider-card-empty { flex: 1 1 auto; margin: -8px 12px 0; padding: 12px; background: #fdfaf1; border-radius: 3px; }
 
 /* A recipe card */
-.card-flipper { width: min(100%, 620px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.recipe-index-card { width: 100%; aspect-ratio: 5 / 3; overflow: auto; font-size: 15px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); animation: card-turn 0.3s ease-out; }
+.card-flipper { width: var(--card-w); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.recipe-index-card { width: 100%; aspect-ratio: 5 / 3; overflow: auto; font-size: max(13px, calc(var(--box-w) * 0.0268)); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); animation: card-turn 0.3s ease-out; }
 .recipe-index-card ul, .recipe-index-card ol { margin: 0; padding: 0 0 0 1.3em; }
 .recipe-index-card .card-ingredients { list-style: none; padding: 0; columns: 2; column-gap: 1.5em; }
 .recipe-index-card .card-directions { margin-top: var(--card-line); }
 .card-description { margin: 0; font-style: italic; }
+/* A short red rule between the description and the ingredients, one ruled line tall */
+.card-rule { height: var(--card-line); margin: 0; border: none; background: linear-gradient(#d77a74, #d77a74) center / 40% 1.5px no-repeat; }
+.modern-card .card-rule { height: 1px; margin: 14px 0 0; background: #ddd; }
 .card-byline { margin: var(--card-line) 0 0; text-align: right; }
 .card-continued { margin: var(--card-line) 0 0; text-align: right; opacity: 0.75; }
+/* "Directions on the back" turns the card over */
+button.card-continued { display: block; margin-left: auto; padding: 0; border: none; background: none; font: inherit; line-height: inherit; color: inherit; opacity: 0.85; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+button.card-continued:hover { opacity: 1; }
+button.card-continued:focus-visible { outline: 2px solid #4a90d9; outline-offset: 2px; }
 .card-label { margin: 0; text-decoration: underline; }
 .card-notes p { margin: 0; white-space: pre-line; }
 .card-scan { margin-top: var(--card-line); }
@@ -81,7 +98,7 @@
 .card-scan-actions label.disabled { opacity: 0.5; pointer-events: none; }
 
 /* The easy-to-read view of a card */
-.modern-card { width: min(100%, 620px); max-height: 75vh; overflow: auto; background: #fff; border-radius: 6px; padding: 18px 22px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); font-size: 17px; line-height: 1.5; animation: card-turn 0.3s ease-out; }
+.modern-card { width: var(--card-w); max-height: 75vh; overflow: auto; background: #fff; border-radius: 6px; padding: 18px 22px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); font-size: 17px; line-height: 1.5; animation: card-turn 0.3s ease-out; }
 .modern-card h3 { margin: 0 0 4px; font-size: 24px; }
 .modern-card h4 { margin: 16px 0 6px; font-size: 17px; }
 .modern-card ul, .modern-card ol { margin: 0; padding-left: 1.4em; }
@@ -112,7 +129,7 @@
 
 /* Buttons here size to their text (the app's .btn is full width by default) */
 .family-stage .btn, .family-shelf .btn { width: auto; }
-.family-nav { width: min(100%, 620px); justify-content: space-between; }
+.family-nav { width: var(--card-w); justify-content: space-between; }
 .family-nav .family-up { flex: 1 1 auto; max-width: 260px; }
 
 /* Printing one card: everything else in the page is left out, and the card

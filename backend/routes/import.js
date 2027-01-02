@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('path');
 const multer = require('multer');
-const { fetchAndParseRecipeUrl, extractUrlFromWebloc, parsePdfText } = require('../import-helpers');
+const { fetchAndParseRecipeUrl, parseBrowserRecipe, extractUrlFromWebloc, parsePdfText } = require('../import-helpers');
 
 const MAX_IMPORT_FILE_MB = 15;
 
@@ -34,6 +34,18 @@ function createImportRouter({ db }) {
       const categories = await db.all('SELECT * FROM categories');
       const result = await fetchAndParseRecipeUrl(typeof req.body?.url === 'string' ? req.body.url.trim() : '', categories);
       res.json(await flagDuplicateUrl(result));
+    } catch (err) {
+      unexpected(res, err);
+    }
+  });
+
+  // A recipe the person's browser read from a page they have open (the
+  // bookmarklet): { url, recipe } where recipe is that page's JSON-LD. Used for
+  // sites that refuse server requests. Fetches nothing; does not write to the DB.
+  router.post('/import/browser', async (req, res) => {
+    try {
+      const categories = await db.all('SELECT * FROM categories');
+      res.json(await flagDuplicateUrl(parseBrowserRecipe(req.body?.recipe, req.body?.url, categories)));
     } catch (err) {
       unexpected(res, err);
     }

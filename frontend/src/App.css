@@ -874,3 +874,26 @@
   .view-switch-drawer .view-switch-option.active { background: #9c4a3c; color: #fff; }
 }
 @media print { .view-switch { display: none !important; } }
+
+/* The import bookmarklet, for sites that block importing by URL */
+.bookmarklet-help { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e0d8; }
+.bookmarklet-help h3 { margin: 0 0 6px; font-size: 17px; }
+.bookmarklet-help p { margin: 0 0 10px; color: #444; line-height: 1.45; }
+.bookmarklet-link { display: inline-block; padding: 6px 14px; border-radius: 16px; background: #9c4a3c; color: #fff; font-weight: 600; text-decoration: none; cursor: grab; }
+.bookmarklet-hint { margin-left: 10px; font-size: 14px; color: #666; }
+.bookmarklet-help summary { cursor: pointer; color: #8a4b5c; margin-bottom: 8px; }
+.bookmarklet-code { display: flex; gap: 8px; align-items: flex-start; }
+.bookmarklet-code textarea { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.bookmarklet-code .btn { width: auto; }
+
+/* Help: a rhyme for young cooks, with plain steps for grown-ups */
+.help-page h2 { margin-bottom: 2px; }
+.help-subtitle { margin: 0 0 18px; font-style: italic; color: #666; }
+.help-page h3 { margin: 22px 0 8px; font-size: 19px; color: #9c4a3c; }
+.help-verse { margin: 0 0 14px; font-family: Georgia, 'Times New Roman', serif; font-size: 18px; line-height: 1.6; }
+.help-verse kbd { font-family: inherit; font-size: 0.85em; padding: 0 5px; border: 1px solid #bbb; border-radius: 4px; background: #f6f6f6; }
+.help-grownups { margin: 8px 0 4px; padding: 14px 18px; border-left: 4px solid #9c4a3c; background: #fbf6ee; border-radius: 4px; }
+.help-grownups h4 { margin: 0 0 8px; font-size: 16px; }
+.help-grownups ol { margin: 0 0 10px; padding-left: 1.4em; line-height: 1.5; }
+.help-grownups p { margin: 0 0 8px; line-height: 1.5; }
+.help-grownups .link-button { padding: 0; font-size: inherit; }

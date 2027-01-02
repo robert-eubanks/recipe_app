@@ -23,6 +23,7 @@ export const paths = {
   add: () => '/add',
   import: () => '/import',
   profile: () => '/account/profile',
+  help: () => '/help',
   people: () => '/people',
   // Family Style: the shelf of boxes, one person's open box, a divider pulled
   // out, and a card. Category 0 is "Miscellaneous" (recipes without one).
@@ -62,6 +63,7 @@ export function parseRoute(pathname, search = '') {
   // The old Change password address still works; it is part of Profile now.
   if (path === '/account/profile' || path === '/account/password') return { name: 'profile' };
   if (path === '/people') return { name: 'people' };
+  if (path === '/help') return { name: 'help' };
   return { name: 'home' };
 }
 

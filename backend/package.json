@@ -31,7 +31,7 @@
     "sqlite3@6.0.1": true
   },
   "overrides": {
-    "tar": "^8.0.5"
+    "tar": "^8.2.5"
   },
   "engines": {
     "node": ">=24"
